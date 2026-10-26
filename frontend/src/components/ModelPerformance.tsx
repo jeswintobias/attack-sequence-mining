@@ -27,7 +27,7 @@ export function ModelPerformance({ card }: { card: ModelCard }) {
       <Card>
         <CardHeader
           title="How well it performs"
-          description="5-fold cross-validation on 11K incident sequences."
+          description="5-fold cross-validation over 2,178 incident sequences (11,105 prediction points)."
           info={
             <>
               Top-1 is low because several next steps are genuinely plausible: a
