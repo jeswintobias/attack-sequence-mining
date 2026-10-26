@@ -2,139 +2,209 @@
 
 > Where the intrusion goes next, ranked by evidence.
 
-An analyst knows an intrusion is underway and has seen a few ATT&CK techniques,
-but not where in the campaign the attacker is or what is coming. AttackCast
-ranks the plausible next techniques, locates the campaign on the kill chain, and
-scores possible orderings of what has already been observed — each answer
-carrying the evidence and the uncertainty behind it.
+An analyst knows an intrusion is underway and has seen a few ATT&CK techniques —
+PowerShell, say, or a valid account being abused — but not where in the campaign
+the attacker is or what is coming. AttackCast ranks the plausible next
+techniques, shows where the intrusion sits on the kill chain, and scores
+possible orderings of what has already been seen. Each answer comes with the
+past incidents behind it.
 
-The name is deliberate. Weather forecasting is the understood model for
-probabilistic, multi-outcome prediction: nobody hears "70% chance of rain" and
-expects certainty. Measured top-1 accuracy here is **0.369** against top-5 of
-**0.756**, with **6.02** distinct techniques typically following any repeated
-two-technique context. The shortlist is the result, not its first row.
+This repository has two parts:
 
----
-
-## Quick start
-
-```bash
-python -m pip install lightgbm xgboost scikit-learn pandas numpy scipy fastapi uvicorn joblib
-python src/serve/artifacts.py                   # build the model artifacts (~65s)
-python -m uvicorn src.serve.app:app --reload    # http://127.0.0.1:8000/docs
-```
-
-For the interface:
-
-```bash
-npm install --prefix frontend
-npm run build --prefix frontend                 # FastAPI then serves it at /
-# or, for development with hot reload:
-npm run dev --prefix frontend                   # http://localhost:5173
-```
-
-The artifact build **re-runs the documented cross-validation before writing
-anything** and refuses to continue unless it reproduces the published figure. If
-it writes, the shipped model is provably the evaluated model.
-
----
-
-## What it does
-
-| Capability | Question | Measured support |
+| Part | What it is | Who needs it |
 | :--- | :--- | :--- |
-| **Forecast** | What might they do next? | top-5 **0.756**, MRR **0.5386**, 5-fold CV |
-| **Kill chain** | Where in the campaign are they? | display only; tactics do not improve accuracy |
-| **Orderings** | In what order did this happen? | exploratory; no measured accuracy |
+| **[1. The web application](#1-run-the-web-application)** | FastAPI + React app serving a trained model | anyone who wants to use or review AttackCast |
+| **[2. Model creation](#2-model-creation-research)** | data processing, training, cross-validation, experiments | only to retrain or reproduce the research |
 
-Each prediction returns the transition counts and mined rules behind it, how
-much training support the context had, and the caveats that apply.
+**The trained model is included in the repository**, so the application runs
+straight after cloning. You do not need the training data or Part 2.
 
 ---
 
-## Architecture
+## 1. Run the web application
+
+### Option A: Docker (recommended)
+
+Requires [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+
+```bash
+git clone <this-repository-url>
+cd attack-sequence-mining
+docker compose up --build
+```
+
+Open **http://localhost:8000**. The first build takes a few minutes; later
+starts take seconds. Stop with `Ctrl+C`, or `docker compose down`.
+
+### Option B: Run locally
+
+Requires **Python 3.12** and **Node.js 20.19+ or 22.12+**.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate              # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+npm install --prefix frontend
+npm run build --prefix frontend
+python -m uvicorn src.serve.app:app
+```
+
+Open **http://127.0.0.1:8000**. API documentation is at `/docs`.
+
+### For frontend development (hot reload)
+
+Run the API and the Vite dev server in two terminals:
+
+```bash
+python -m uvicorn src.serve.app:app --reload
+```
+
+```bash
+npm run dev --prefix frontend
+```
+
+Open **http://localhost:5173**. Vite forwards `/api` requests to port 8000.
+
+### Check it works
+
+```bash
+curl http://127.0.0.1:8000/api/health
+python tests/test_api.py               # 62 checks
+python tests/test_serve_artifacts.py   # 49 checks
+npm run typecheck --prefix frontend
+```
+
+### Troubleshooting
+
+| Problem | Fix |
+| :--- | :--- |
+| Port 8000 already in use | `docker compose` → change `"8000:8000"` to `"8080:8000"` in `docker-compose.yml`; locally → add `--port 8080` |
+| `No artifacts in .../artifacts` | the model files are missing; re-clone, or rebuild them (Part 2) |
+| Error loading the model after upgrading packages | the model is pickled; install the exact versions in `requirements.txt` |
+| Blank page at :8000 when running locally | run `npm run build --prefix frontend` first |
+
+---
+
+## Using AttackCast
+
+**Forecast tab.** Add the techniques you have observed, in order, by name or
+ATT&CK ID. You get:
+
+- **What may come next**: a ranked shortlist of five. Expand a row to see how
+  often it followed the same techniques in past incidents.
+- **Confidence**: how many past incidents match your context. Few matches
+  means the percentages are less reliable.
+- **Possible orderings**: if you are unsure of the order you saw things in
+  (exploratory).
+- **Kill chain**: the 14 ATT&CK tactics; filled dots are tactics already seen,
+  bars show where the predicted next step lands.
+
+**Explore tab.** Charts of the training data, and the model's evaluation,
+including the approaches that were tried and did not help.
+
+### How to read the numbers
+
+| Metric | Value | Meaning |
+| :--- | :--- | :--- |
+| Top-5 accuracy | **0.756** | the true next technique is in the shortlist 3 times in 4 |
+| Top-1 accuracy | 0.369 | first place alone is right about a third of the time |
+| MRR | 0.539 | mean reciprocal rank, 5-fold cross-validated |
+
+Top-1 is low because the task is genuinely multi-modal: a repeated
+two-technique context is followed by about 6 different techniques on average.
+**Read the shortlist, not the first row.** AttackCast is decision support;
+its predictions can be wrong.
+
+### Architecture
 
 ```
 src/serve/          FastAPI service
-  contract.py       Pydantic request/response schemas
-  artifacts.py      artifact build (with the CV gate) and load
-  predictor.py      forecasting, kill-chain localisation, beam-search orderings
-  app.py            nine endpoints; serves the built frontend at /
-frontend/           Vite + React + TypeScript + Tailwind
-  src/components/charts/   hand-built SVG charts (no charting dependency)
-artifacts/          generated; the model binary is gitignored
+  contract.py       request/response schemas
+  artifacts.py      model build (with a reproducibility gate) and load
+  predictor.py      forecasting, kill-chain placement, orderings
+  app.py            API endpoints; also serves the built frontend at /
+frontend/           Vite + React 19 + TypeScript + Tailwind CSS 4
+artifacts/          the trained model shipped with the app
+results/eda/        data behind the Explore charts
+data/reference/     ATT&CK technique names and tactics
 ```
 
 | Endpoint | Purpose |
 | :--- | :--- |
-| `POST /api/predict` | ranked candidates with evidence, context and caveats |
-| `POST /api/stage` | 14-tactic kill-chain localisation |
-| `POST /api/reconstruct` | beam search over orderings |
-| `GET /api/catalogue` | 109 techniques with names and tactics |
-| `GET /api/meta` | model card, including the negative results |
-| `GET /api/eda[/{id}[/image]]` | exploratory-analysis charts |
-| `GET /api/health` | liveness and calibration temperature |
+| `POST /api/predict` | ranked next techniques with evidence |
+| `POST /api/stage` | kill-chain placement |
+| `POST /api/reconstruct` | likely orderings of observed techniques |
+| `GET /api/catalogue` | the 109 known techniques |
+| `GET /api/meta` | model card and evaluation |
+| `GET /api/eda[/{id}]` | exploratory charts |
+| `GET /api/health` | liveness |
 
 ---
 
-## How to read the numbers
+## 2. Model creation (research)
 
-Three properties of this model shape the whole interface:
+Everything below is optional. It is needed only to retrain the model or
+reproduce the experiments.
 
-1. **The task is multi-modal.** Several next techniques are genuinely plausible,
-   so the interface never commits to one. Top-5 is the figure to quote.
-2. **Calibration is corrected but imperfect.** The raw model was over-confident
-   (expected calibration error 0.0808). Temperature scaling fitted on
-   out-of-fold predictions brings that to 0.0167, but it corrects the average
-   and not individual thin contexts — so every forecast shows its training
-   support, and each candidate's model estimate sits beside its observed rate.
-3. **Ordering is reported, not proven.** The training data is co-occurrence
-   lists from incident reports. The ordering is demonstrably non-random
-   (p = 0.005), but non-random is not chronological.
-
-A single observed technique is out of distribution — every training sequence has
-at least two — so that case falls back to the first-order transition model and
-says so.
-
----
-
-## Tests
+### Setup
 
 ```bash
-python tests/test_serve_artifacts.py    # 49 checks: artifacts, calibration, fallback
-python tests/test_api.py                # 62 checks: endpoints, validation, disclosure
-python tests/test_prefixspan.py         # custom PrefixSpan vs the reference package
-python tests/test_negative_rules.py     # negative-rule mining
-npm run typecheck --prefix frontend
+pip install -r requirements-research.txt
 ```
 
----
+`requirements-research.txt` includes the app requirements plus XGBoost,
+Optuna, mlxtend, gensim, plotting and notebook tools.
 
-## The research behind it
+### Data (not redistributed)
 
-The modelling work, including what was tried and did not help, is documented in
-`docs/`:
+| Dataset | Place it at | Source |
+| :--- | :--- | :--- |
+| MITRE CTID Sightings v2 | `data/sightings_v2_public.csv` | [Sightings Ecosystem](https://github.com/center-for-threat-informed-defense/sightings_ecosystem) |
+| CPTC-2018 alerts (second dataset) | `data/cptc_2018/` | [tudelft-cda-lab/SAGE](https://github.com/tudelft-cda-lab/SAGE) |
+
+### Pipeline
+
+```bash
+python src/core/preprocessing.py     # clean sightings, build sequences
+python src/core/split.py             # grouped train / val / test split
+python src/eda/eda_charts.py         # Explore-tab charts 01-13
+python src/eda/order_signal.py       # order permutation test (chart 14)
+python src/eda/order_signal_control.py   # its control (chart 15)
+python src/serve/artifacts.py        # train the shipped model (~65 s)
+```
+
+`artifacts.py` **re-runs the documented 5-fold cross-validation before writing
+anything** and refuses to continue unless it reproduces MRR 0.5386. If it
+writes, the shipped model is provably the evaluated model.
+
+Experiments, each documented with its result in `docs/`:
+
+```bash
+python src/eval/diagnostics.py             # what limits accuracy
+python src/eval/tactic_experiments.py --full
+python src/eval/pipeline_final.py          # mined-pattern + graph feature pipeline
+python src/core/cptc_loader.py && python src/eval/cptc_evaluate.py
+python tests/test_prefixspan.py            # our PrefixSpan vs the reference package
+python tests/test_negative_rules.py
+```
+
+### Documentation
 
 | Document | Contents |
 | :--- | :--- |
-| `ACCURACY_INVESTIGATION.md` | what limits accuracy, with reproduction commands |
-| `DECISIONS_LOG.md` | every design decision with its rationale (DEC-01 to DEC-25) |
-| `RESULTS.md` | dataset statistics and model comparisons |
-| `WEB_APP_PLAN.md` | this application's design and build log |
+| `docs/ACCURACY_INVESTIGATION.md` | what limits accuracy, with reproduction commands |
+| `docs/DECISIONS_LOG.md` | every design decision and its rationale |
+| `docs/RESULTS.md` | dataset statistics and model comparisons |
+| `docs/WEB_APP_PLAN.md` | the application's design and build log |
 
 Four approaches were measured and did not improve the model: mined pattern
-features, tactic abstraction, graph embeddings with Node2Vec, and fixed-weight
-ensembling. They are reported in the application itself, under Explore → The
-evaluation, because an evaluation listing only successes invites the question of
-what was omitted.
-
-The held-out test split has never been loaded. Every figure quoted is
-cross-validated on the development set.
+features, tactic abstraction, graph embeddings (Node2Vec) and fixed-weight
+ensembling. They are reported in the app under Explore → The evaluation.
 
 ---
 
-## Data
+## Data licence
 
-Training data is the Center for Threat-Informed Defense sightings dataset, not
-redistributed here. ATT&CK technique names and tactic mappings under
-`data/reference/` are derived from the MITRE ATT&CK knowledge base.
+Training data is the Center for Threat-Informed Defense Sightings dataset, not
+redistributed here. ATT&CK technique names and tactic mappings in
+`data/reference/` derive from the MITRE ATT&CK knowledge base.

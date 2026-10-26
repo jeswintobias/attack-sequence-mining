@@ -1,0 +1,27 @@
+# Model creation and research: training, cross-validation, EDA, experiments.
+#
+#   pip install -r requirements-research.txt
+#
+# Includes everything the web app needs, plus the libraries used only to build
+# and evaluate models. Not needed to run AttackCast.
+
+-r requirements.txt
+
+# --- alternative models and tuning ---
+xgboost==3.4.1
+optuna==5.0.0
+
+# --- pattern mining and graph features ---
+mlxtend==0.25.0
+gensim==4.4.0
+
+# --- plotting (EDA figures) ---
+matplotlib==3.11.1
+seaborn==0.13.2
+
+# --- reference implementation, used only to test our PrefixSpan ---
+prefixspan==0.5.2
+
+# --- notebooks ---
+notebook==7.6.2
+ipykernel==7.3.0

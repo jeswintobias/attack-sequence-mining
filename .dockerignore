@@ -1,11 +1,20 @@
+# Only what the runtime image needs is sent to the Docker build.
+.git/
 **/__pycache__/
 **/*.pyc
+**/.DS_Store
+.claude/
+
 frontend/node_modules/
 frontend/dist/
-data/ait_ads/
-data/cptc_2018/
-data/processed/
-data/sightings_v2_public.csv
+frontend/*.tsbuildinfo
+
+# Training data and research outputs (2.7 GB); only reference tables are used
+data/*
+!data/reference/
+results/*
+!results/eda/
 Researach Papers/
-.git/
 notebooks/
+docs/
+tests/

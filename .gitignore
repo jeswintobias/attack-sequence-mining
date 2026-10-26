@@ -33,8 +33,8 @@ Researach Papers/
 # CPTC-2018 Suricata alerts (external, 42MB; fetch from tudelft-cda-lab/SAGE)
 data/cptc_2018/
 
-# Serving model binaries (derived; rebuild with python src/serve/artifacts.py)
-artifacts/*.joblib
+# Serving model binaries in artifacts/ ARE tracked (about 6 MB) so a fresh
+# clone runs without the training data. Rebuild with python src/serve/artifacts.py.
 
 # Frontend build output and dependencies
 frontend/node_modules/

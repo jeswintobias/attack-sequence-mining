@@ -1,0 +1,24 @@
+# AttackCast web application: everything needed to RUN the app.
+#
+#   pip install -r requirements.txt
+#
+# Versions are pinned exactly. The shipped model in artifacts/ is a pickled
+# LightGBM + scikit-learn object and must be loaded with the library versions
+# it was saved with. Model training and research extras live in
+# requirements-research.txt.
+
+# --- API server ---
+fastapi==0.162.0
+uvicorn==0.52.4
+pydantic==2.14.1
+
+# --- model inference ---
+lightgbm==4.7.0
+scikit-learn==1.9.0
+numpy==2.5.2
+pandas==3.0.5
+scipy==1.18.1
+joblib==1.5.3
+
+# --- API tests (tests/test_api.py uses FastAPI's TestClient) ---
+httpx==0.28.1
