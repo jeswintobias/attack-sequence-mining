@@ -113,11 +113,11 @@ export function KillChainStepper({ stage }: { stage: StageResponse }) {
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-secondary">
         <span className="inline-flex items-center gap-1.5">
           <span className="size-2.5 rounded-full border-2 border-accent bg-accent" aria-hidden />
-          observed in the prefix
+          seen
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2 rounded-sm bg-accent" aria-hidden />
-          share of predicted mass
+          predicted next
         </span>
         {stage.furthest_observed && (
           <span className="ml-auto">

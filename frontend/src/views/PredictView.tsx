@@ -76,7 +76,7 @@ export function PredictView() {
       <Card>
         <CardHeader
           title="What has been observed?"
-          description="Add techniques in the order they were seen. Search by name or identifier."
+          description="Add techniques in the order seen."
           aside={
             !isExample && (
               <button
@@ -116,7 +116,13 @@ export function PredictView() {
             <Card>
               <CardHeader
                 title="What may come next"
-                description="Ranked shortlist. Read all five, not just the first."
+                info={
+                  <>
+                    Several next steps are usually plausible, so read the whole
+                    shortlist. The right answer is in the top five 76% of the time,
+                    and first only 37%.
+                  </>
+                }
               />
               {busy && !prediction ? (
                 <CardBody className="space-y-3">
@@ -147,7 +153,13 @@ export function PredictView() {
               <Card>
                 <CardHeader
                   title="Possible orderings"
-                  description="If the sequence of what you saw is uncertain."
+                  info={
+                    <>
+                      If you are unsure in what order things happened, these are the
+                      most likely orders according to past incidents. Exploratory:
+                      this view has no measured accuracy.
+                    </>
+                  }
                 />
                 <CardBody>
                   <PathReconstruction result={paths} />
@@ -164,7 +176,15 @@ export function PredictView() {
         <Card>
           <CardHeader
             title="Kill chain"
-            description="Filled nodes are tactics the prefix has touched; bars show where predicted activity lands."
+            description="Where the intrusion is, and where it is heading."
+            info={
+              <>
+                ATT&amp;CK groups techniques into 14 attacker goals, roughly in campaign
+                order. Filled dots are goals already seen; bars show where the
+                predicted next step lands. Attackers do not move strictly left to
+                right, so read it as orientation, not progress.
+              </>
+            }
           />
           <CardBody>
             <KillChainStepper stage={stage} />

@@ -2,6 +2,7 @@ import { Info, TriangleAlert } from "lucide-react";
 import type { ContextInfo } from "../../lib/types";
 import { formatCount } from "../../lib/utils";
 import { ConfidenceMeter } from "../ui/ConfidenceMeter";
+import { InfoTip } from "../ui/InfoTip";
 import { TechniqueBadge } from "../ui/Badge";
 
 /**
@@ -15,9 +16,9 @@ import { TechniqueBadge } from "../ui/Badge";
  */
 
 const BACKOFF_COPY: Record<ContextInfo["backoff"], string> = {
-  second_order: "Using the last two techniques as context.",
-  first_order: "Only the last technique has usable support; the two-technique context is too thin.",
-  prior: "This context was not seen in training; the ranking falls back to overall technique frequency.",
+  second_order: "Based on the last two techniques.",
+  first_order: "Based on the last technique only; too few matches for the last two.",
+  prior: "Unseen combination; ranked by overall frequency.",
 };
 
 export function ContextPanel({ context }: { context: ContextInfo }) {
@@ -26,23 +27,27 @@ export function ContextPanel({ context }: { context: ContextInfo }) {
   return (
     <div className="space-y-3 text-[12px]">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-ink-secondary">Evidence behind this forecast</span>
+        <span className="flex items-center gap-1 text-ink-secondary">
+          Past incidents matched
+          <InfoTip label="About confidence">
+            How many past incidents share your context. Few matches means the
+            percentages are less reliable, whatever they say.
+          </InfoTip>
+        </span>
         <ConfidenceMeter level={context.confidence} />
       </div>
 
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
         <div>
-          <dt className="text-ink-muted">Two-technique context</dt>
+          <dt className="text-ink-muted">Last two techniques</dt>
           <dd className="font-mono text-[13px] text-ink">
-            {formatCount(context.second_order_support)}{" "}
-            <span className="font-sans text-[11px] text-ink-muted">observations</span>
+            {formatCount(context.second_order_support)}
           </dd>
         </div>
         <div>
-          <dt className="text-ink-muted">Last-technique context</dt>
+          <dt className="text-ink-muted">Last technique</dt>
           <dd className="font-mono text-[13px] text-ink">
-            {formatCount(context.first_order_support)}{" "}
-            <span className="font-sans text-[11px] text-ink-muted">observations</span>
+            {formatCount(context.first_order_support)}
           </dd>
         </div>
       </dl>
@@ -56,19 +61,20 @@ export function ContextPanel({ context }: { context: ContextInfo }) {
         <div className="flex gap-2 rounded-lg border border-warning/40 px-3 py-2">
           <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning" />
           <p className="text-ink-secondary">
-            <strong className="font-medium text-ink">Single technique observed.</strong>{" "}
-            Every training sequence has at least two, so the learned model is out of
-            its range here. These figures come from the transition model instead and
-            match the observed rates exactly. Add a second technique for a model
-            forecast.
+            <strong className="font-medium text-ink">One technique only.</strong> Add a
+            second for a full model forecast.
           </p>
         </div>
       )}
 
       {context.excluded_already_observed.length > 0 && (
         <div>
-          <p className="mb-1 text-ink-muted">
-            Excluded, already observed ({context.excluded_already_observed.length})
+          <p className="mb-1 flex items-center gap-1 text-ink-muted">
+            Excluded, already seen ({context.excluded_already_observed.length})
+            <InfoTip label="Why excluded">
+              Reports list each technique once per incident, so a repeat is never
+              predicted.
+            </InfoTip>
           </p>
           <div className="flex flex-wrap gap-1">
             {context.excluded_already_observed.slice(0, 8).map((technique) => (
@@ -80,11 +86,6 @@ export function ContextPanel({ context }: { context: ContextInfo }) {
               </span>
             )}
           </div>
-          <p className="mt-1 text-[11px] leading-snug text-ink-muted">
-            The training data records each technique once per incident, so a repeat
-            cannot be the next label. That is a property of the dataset, not of real
-            attacker behaviour.
-          </p>
         </div>
       )}
 
@@ -92,7 +93,7 @@ export function ContextPanel({ context }: { context: ContextInfo }) {
         <div className="flex gap-2 rounded-lg border border-warning/40 px-3 py-2">
           <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning" />
           <p className="text-ink-secondary">
-            Not in the training vocabulary and therefore ignored:{" "}
+            Unknown to the model, ignored:{" "}
             {context.unknown_techniques.join(", ")}.
           </p>
         </div>

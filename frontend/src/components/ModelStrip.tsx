@@ -1,4 +1,4 @@
-import { CircleCheck, FlaskConical } from "lucide-react";
+import { FlaskConical, ShieldAlert } from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { Skeleton } from "./ui/Skeleton";
@@ -6,8 +6,7 @@ import { Skeleton } from "./ui/Skeleton";
 /**
  * The model card, visible in the product rather than buried in a report.
  *
- * It states the measured accuracy, that the test split was never used, and that
- * top-5 is the number to read. Putting it in the chrome means no screen can show
+ * It states the measured accuracy and that top-5 is the number to read. Putting it in the chrome means no screen can show
  * a prediction without its provenance being one glance away.
  */
 export function ModelStrip() {
@@ -48,8 +47,8 @@ export function ModelStrip() {
             ),
         )}
         <span className="ml-auto inline-flex items-center gap-1.5 text-ink-secondary">
-          <CircleCheck aria-hidden className="size-3.5 text-good" />
-          test split never used
+          <ShieldAlert aria-hidden className="size-3.5 text-ink-muted" />
+          Decision support only — predictions can be wrong
         </span>
       </div>
     </div>

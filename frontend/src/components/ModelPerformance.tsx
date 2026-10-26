@@ -27,7 +27,14 @@ export function ModelPerformance({ card }: { card: ModelCard }) {
       <Card>
         <CardHeader
           title="How well it performs"
-          description={card.evaluation.protocol}
+          description="5-fold cross-validation on 11K incident sequences."
+          info={
+            <>
+              Top-1 is low because several next steps are genuinely plausible: a
+              two-technique context is followed by about 6 different techniques on
+              average. The top-5 shortlist is the number to read.
+            </>
+          }
           aside={
             <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-secondary">
               <FlaskConical aria-hidden className="size-3.5 text-accent" />
@@ -48,15 +55,9 @@ export function ModelPerformance({ card }: { card: ModelCard }) {
             ))}
           </dl>
 
-          <p className="mt-4 border-t border-hairline pt-3 text-[12px] leading-snug text-ink-secondary">
-            Top-1 is low because the task is genuinely multi-modal: a repeated
-            two-technique context is followed by{" "}
-            <strong className="font-medium text-ink">6.02 distinct techniques</strong> on
-            average. That ceiling belongs to the data, not the model, which is why the
-            shortlist rather than the first row is the result.
-          </p>
+          
 
-          <dl className="mt-3 grid gap-x-6 gap-y-2 text-[12px] sm:grid-cols-2">
+          <dl className="mt-4 grid gap-x-6 gap-y-2 text-[12px] sm:grid-cols-2">
             <div className="flex justify-between gap-3 border-t border-hairline pt-2">
               <dt className="text-ink-secondary">Macro recall across classes</dt>
               <dd className="font-mono text-ink">{measured.seq_macro_recall?.toFixed(3)}</dd>
@@ -82,7 +83,14 @@ export function ModelPerformance({ card }: { card: ModelCard }) {
       <Card>
         <CardHeader
           title="Calibration"
-          description="Whether a stated percentage means what it says."
+          description="Does 40% mean right 40% of the time?"
+          info={
+            <>
+              The raw model was over-confident. Temperature scaling, fitted on
+              held-out folds, brings stated confidence in line with observed
+              accuracy on average.
+            </>
+          }
           aside={<Scale aria-hidden className="size-4 text-ink-muted" />}
         />
         <CardBody>
@@ -107,20 +115,14 @@ export function ModelPerformance({ card }: { card: ModelCard }) {
               </p>
             </div>
           </div>
-          <p className="mt-3 border-t border-hairline pt-3 text-[12px] leading-snug text-ink-secondary">
-            The raw model was over-confident. A single temperature, fitted on
-            out-of-fold predictions so it never saw the data the final model
-            trained on, brings stated confidence into line with observed accuracy.
-            It corrects the average and not individual thin contexts, which is why
-            the forecast view reports training support beside every number.
-          </p>
+          
         </CardBody>
       </Card>
 
       <Card>
         <CardHeader
           title="What was tried and did not work"
-          description="Measured approaches that failed to improve the model."
+          description="Measured under the same protocol; none improved the model."
           aside={<CircleSlash aria-hidden className="size-4 text-ink-muted" />}
         />
         <CardBody>
@@ -135,11 +137,7 @@ export function ModelPerformance({ card }: { card: ModelCard }) {
               </li>
             ))}
           </ul>
-          <p className="mt-3 border-t border-hairline pt-3 text-[12px] leading-snug text-ink-secondary">
-            These are reported because an evaluation that lists only what worked
-            invites the question of what was left out. Each was measured under the
-            same cross-validated protocol as the shipped model.
-          </p>
+          
         </CardBody>
       </Card>
     </div>

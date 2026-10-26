@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "../../lib/utils";
+import { InfoTip } from "./InfoTip";
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
   return (
@@ -18,15 +19,20 @@ export function CardHeader({
   title,
   description,
   aside,
+  info,
 }: {
   title: string;
   description?: ReactNode;
   aside?: ReactNode;
+  info?: ReactNode;
 }) {
   return (
     <header className="flex items-start justify-between gap-4 border-b border-hairline px-5 py-4">
       <div className="min-w-0">
-        <h2 className="text-[15px] font-semibold tracking-tight text-ink">{title}</h2>
+        <h2 className="flex items-center gap-1 text-[15px] font-semibold tracking-tight text-ink">
+          {title}
+          {info && <InfoTip label={`About ${title}`}>{info}</InfoTip>}
+        </h2>
         {description && (
           <p className="mt-0.5 text-[13px] leading-snug text-ink-secondary">{description}</p>
         )}

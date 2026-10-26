@@ -32,9 +32,8 @@ export default function App() {
         ))}
       </main>
       <footer className="mx-auto max-w-6xl px-6 pb-8 text-[12px] leading-relaxed text-ink-muted">
-        Predictions rank the next technique in <em>reported</em> order, which is not
-        established to be execution order. Several next steps are usually plausible:
-        read the shortlist, not the top answer.
+        AttackCast forecasts from historical incident reports. Use at your own
+        discretion.
       </footer>
     </div>
   );

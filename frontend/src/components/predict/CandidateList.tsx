@@ -30,14 +30,14 @@ function ProbabilityBar({ value, max }: { value: number; max: number }) {
 }
 
 function Evidence({ candidate }: { candidate: Candidate }) {
-  const order2 = candidate.transitions.find((t) => t.order === 2);
-  const order1 = candidate.transitions.find((t) => t.order === 1);
+  const order2 = candidate.transitions.find((t) => t.order === 2 && t.count > 0);
+  const order1 = candidate.transitions.find((t) => t.order === 1 && t.count > 0);
   const rules = candidate.rules.slice(0, 3);
 
   return (
     <div className="space-y-3 border-t border-hairline bg-plane px-4 py-3 text-[12px]">
       <div>
-        <p className="mb-1.5 font-medium text-ink">Observed transitions</p>
+        <p className="mb-1.5 font-medium text-ink">In past incidents</p>
         {order1 || order2 ? (
           <ul className="space-y-1 text-ink-secondary">
             {[order2, order1].filter(Boolean).map((evidence) => (
@@ -46,17 +46,16 @@ function Evidence({ candidate }: { candidate: Candidate }) {
                   {evidence!.context.join(" → ")} → {candidate.technique}
                 </span>
                 <span>
-                  seen <strong className="font-medium text-ink">{formatCount(evidence!.count)}</strong>{" "}
-                  of {formatCount(evidence!.context_total)} times
+                  happened next in{" "}
+                  <strong className="font-medium text-ink">{formatCount(evidence!.count)}</strong>{" "}
+                  of {formatCount(evidence!.context_total)} past incidents
                 </span>
-                <span className="font-mono text-ink">({formatPercent(evidence!.probability)})</span>
               </li>
             ))}
           </ul>
         ) : (
           <p className="text-ink-secondary">
-            This context was never observed in training, so there is no transition
-            evidence for this candidate.
+            No past incident matches this context.
           </p>
         )}
       </div>
@@ -64,7 +63,7 @@ function Evidence({ candidate }: { candidate: Candidate }) {
       {rules.length > 0 && (
         <div>
           <p className="mb-1.5 font-medium text-ink">
-            Mined sequential rules that fired
+            Matching patterns
           </p>
           <ul className="space-y-1 text-ink-secondary">
             {rules.map((rule, index) => (
@@ -73,9 +72,9 @@ function Evidence({ candidate }: { candidate: Candidate }) {
                   {rule.antecedent.join(" → ")} ⇒ {rule.consequent}
                 </span>
                 <span>
-                  confidence{" "}
-                  <strong className="font-medium text-ink">{rule.confidence.toFixed(2)}</strong>,
-                  support {formatCount(rule.support)}
+                  holds{" "}
+                  <strong className="font-medium text-ink">{formatPercent(rule.confidence)}</strong>{" "}
+                  of the time ({formatCount(rule.support)} incidents)
                 </span>
               </li>
             ))}
@@ -133,7 +132,7 @@ export function CandidateList({ candidates }: { candidates: Candidate[] }) {
                     </span>
                     {order1 && (
                       <span className="hidden shrink-0 text-[12px] text-ink-muted sm:inline">
-                        observed {formatPercent(order1.probability)}
+                        history {formatPercent(order1.probability)}
                       </span>
                     )}
                   </div>
@@ -159,10 +158,9 @@ export function CandidateList({ candidates }: { candidates: Candidate[] }) {
       </ul>
 
       <p className="border-t border-hairline px-4 py-2.5 text-[12px] text-ink-secondary">
-        These {candidates.length} candidates hold{" "}
+        Shortlist covers{" "}
         <strong className="font-medium text-ink">{formatPercent(coverage)}</strong> of the
-        model's probability. Measured top-5 accuracy is 0.756, so the shortlist is the
-        result — not its first row.
+        model's probability.
       </p>
     </div>
   );

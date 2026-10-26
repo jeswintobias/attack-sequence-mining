@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { BarChart3, Table2 } from "lucide-react";
 import type { EdaChartData } from "../../lib/types";
 import { cn } from "../../lib/utils";
@@ -7,6 +7,8 @@ import { DataTable } from "./DataTable";
 import { Heatmap } from "./Heatmap";
 import { LineChart } from "./LineChart";
 import { toNumber } from "./primitives";
+import { FirstLast, NullTest, PairDirections, SequenceBars } from "./SpecialCharts";
+import { InfoTip } from "../ui/InfoTip";
 
 /**
  * Which form each chart takes.
@@ -18,7 +20,10 @@ import { toNumber } from "./primitives";
  * render as tables, which is the right default rather than a failure.
  */
 interface FormSpec {
-  form: "bar" | "line" | "heatmap" | "table";
+  form: "bar" | "line" | "heatmap" | "table" | "custom";
+  render?: (chart: EdaChartData) => ReactNode;
+  sort?: boolean;
+  format?: (value: number) => string;
   series?: string[];
   valueLabel?: string;
   limit?: number;
@@ -28,28 +33,76 @@ interface FormSpec {
 
 export const FORMS: Record<string, FormSpec> = {
   "01_length_class_share": { form: "bar", series: ["count"], valueLabel: "rows" },
-  "02_length_hist_ge4": { form: "bar", series: ["count"], valueLabel: "sequences" },
+  "02_length_hist_ge4": { form: "bar", series: ["count"], valueLabel: "sequences", sort: false },
   "03_top20_techniques": {
     form: "bar",
     series: ["all_rows", "long_seqs"],
     valueLabel: "occurrences",
-    note: "Two series: every sighting row against multi-stage sequences only.",
+    note: "Every sighting row against multi-stage sequences only.",
   },
   "04_zipf_rank_freq": {
     form: "line",
     logY: true,
     valueLabel: "frequency",
-    note: "A straight line here would mean the frequencies follow a power law.",
+    note: "A few techniques dominate; a straight line on this log scale means a power law.",
   },
   "05_monthly_volume": { form: "line", valueLabel: "sightings" },
-  "06_length_by_year": { form: "bar", series: ["mean"], valueLabel: "mean length" },
-  "09_cooccurrence_lift": { form: "heatmap", valueLabel: "lift" },
-  "10_transition_asymmetry": { form: "heatmap", valueLabel: "asymmetry" },
+  "06_length_by_year": {
+    form: "line",
+    series: ["mean"],
+    valueLabel: "mean length",
+    note: "Early years have very few incidents, so their values are noisy.",
+  },
+  "07_top10_repeated_seqs": {
+    form: "custom",
+    render: (chart) => <SequenceBars chart={chart} />,
+    note: "Identical sequences reported many times; these inflate the most common patterns.",
+  },
+  "08_first_last_techniques": {
+    form: "custom",
+    render: (chart) => <FirstLast chart={chart} />,
+  },
+  "09_cooccurrence_lift": {
+    form: "heatmap",
+    valueLabel: "lift",
+    note: "Above 1 means two techniques appear together more often than chance.",
+  },
+  "10_transition_asymmetry": {
+    form: "heatmap",
+    valueLabel: "asymmetry",
+    note: "How strongly one technique tends to come before the other.",
+  },
   "10_transition_count": { form: "heatmap", valueLabel: "transitions" },
   "11_next_label_dist": { form: "bar", limit: 20, valueLabel: "occurrences" },
   "12_subtechnique_depth": { form: "bar", valueLabel: "count" },
+  "13_diversity_ratio": {
+    form: "bar",
+    series: ["diversity_ratio"],
+    sort: false,
+    format: (value) => `${Math.round(value * 100)}%`,
+    note: "Share of sequences of each length that are unique. Low means heavy repetition.",
+  },
+  "14_order_signal_results": {
+    form: "custom",
+    render: (chart) => <NullTest chart={chart} />,
+    note: "Is the reported order meaningful? The real data sits far outside what random shuffles produce.",
+  },
+  "14_order_signal_pair_details": {
+    form: "custom",
+    render: (chart) => <PairDirections chart={chart} />,
+    note: "The 15 busiest pairs. Lopsided bars mean a consistent order.",
+  },
+  "15_order_control_results": {
+    form: "custom",
+    render: (chart) => <NullTest chart={chart} />,
+    note: "Same test after dropping sequences sorted by ID, ruling out an alphabetical artefact.",
+  },
+  "15_order_control_pair_details": {
+    form: "custom",
+    render: (chart) => <PairDirections chart={chart} />,
+    note: "Pair directions after the control.",
+  },
 };
-
 function numericColumns(chart: EdaChartData): string[] {
   return chart.columns.filter((column) =>
     chart.records.some((record) => {
@@ -72,6 +125,8 @@ function ChartBody({ chart, spec }: { chart: EdaChartData; spec: FormSpec }) {
       />
     );
   }
+
+  if (spec.form === "custom" && spec.render) return <>{spec.render(chart)}</>;
 
   if (spec.form === "line") {
     const valueColumn = spec.series?.[0] ?? numeric[0];
@@ -96,9 +151,9 @@ function ChartBody({ chart, spec }: { chart: EdaChartData; spec: FormSpec }) {
         label: chart.index?.[position] ?? String(record[labelColumn!] ?? position),
         values: series.map((name) => toNumber(record[name])),
       }))
-      .sort((a, b) => (b.values[0] ?? 0) - (a.values[0] ?? 0))
+      .sort((a, b) => (spec.sort === false ? 0 : (b.values[0] ?? 0) - (a.values[0] ?? 0)))
       .slice(0, spec.limit ?? 20);
-    return <BarChart rows={rows} seriesNames={series} />;
+    return <BarChart rows={rows} seriesNames={series} valueFormat={spec.format} />;
   }
 
   return null;
@@ -113,10 +168,10 @@ export function ChartCard({ chart }: { chart: EdaChartData }) {
     <section className="rounded-xl border border-hairline bg-surface">
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline px-5 py-3.5">
         <div className="min-w-0">
-          <h3 className="text-[14px] font-semibold tracking-tight text-ink">{chart.title}</h3>
-          {spec.note && (
-            <p className="mt-0.5 text-[12px] leading-snug text-ink-secondary">{spec.note}</p>
-          )}
+          <h3 className="flex items-center gap-1 text-[14px] font-semibold tracking-tight text-ink">
+            {chart.title}
+            {spec.note && <InfoTip label={`About ${chart.title}`}>{spec.note}</InfoTip>}
+          </h3>
         </div>
         {canPlot && (
           <div

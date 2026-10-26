@@ -13,13 +13,10 @@ export function PathReconstruction({ result }: { result: ReconstructResponse }) 
   const best = result.orderings[0];
   return (
     <div className="space-y-3">
-      <div className="flex items-start gap-2 rounded-lg border border-hairline bg-plane px-3 py-2 text-[12px]">
-        <FlaskConical aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-muted" />
-        <p className="text-ink-secondary">
-          Exploratory. Orderings are scored with the transition model and ranked
-          against each other only — this capability has no measured accuracy.
-        </p>
-      </div>
+      <span className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-plane px-2 py-0.5 text-[11px] text-ink-secondary">
+        <FlaskConical aria-hidden className="size-3 text-ink-muted" />
+        Exploratory
+      </span>
 
       <ol className="space-y-2">
         {result.orderings.map((ordering, index) => (
@@ -61,10 +58,7 @@ export function PathReconstruction({ result }: { result: ReconstructResponse }) 
       </ol>
 
       <p className="text-[11px] text-ink-muted">
-        Scored {result.considered.toLocaleString()} partial orderings.{" "}
-        {result.exhaustive
-          ? "The search covered every permutation, so this ranking is complete."
-          : "The beam pruned some branches, so a better ordering may exist outside it."}
+        {result.exhaustive ? "All orderings checked." : "Partial search; a better order may exist."}
       </p>
     </div>
   );
