@@ -362,3 +362,25 @@ resolved, and neither is grid vs Optuna vs halving.
 `RANDOM_SEED = 42`), unequal candidate sets across model families (Markov ranks 173 techniques, trees
 rank 94), and XGBoost's CV folds use `refit=False`, so its training CV is pessimistic relative to its
 validation score. These remain open; see the review notes for the prioritised list.
+
+
+## 11. Sealed test split, one confirmatory run (2026-11-05, DEC-26)
+
+The 543 test sequences (2,832 examples) were scored once, under a protocol
+pre-registered in DEC-26: the shipped LightGBM artifact and three baselines
+fitted on the 2,178-sequence development set, masked and sequence-balanced as in
+the cross-validated protocol.
+
+| Model | seq MRR | top-1 | top-3 | top-5 | macro recall |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| B1 Majority | 0.3089 | 0.1324 | 0.3709 | 0.5320 | 0.0218 |
+| B4 Markov-2 | 0.4666 | 0.3097 | 0.5513 | 0.6780 | 0.2267 |
+| B5 PrefixSpan | 0.4520 | 0.2878 | 0.5437 | 0.6776 | 0.1653 |
+| **LightGBM (shipped)** | **0.5556** | **0.3911** | **0.6495** | **0.7624** | **0.2387** |
+
+Paired LightGBM minus Markov-2: **+0.0890**, 95% CI [+0.0737, +0.1032]
+(cross-validated: +0.0898). Calibration on test: ECE 0.0711 -> 0.0154.
+
+(MEASURED -- `results/test/sealed_test_summary.csv`, `results/test/sealed_test_paired.csv`,
+`results/test/SEALED_TEST_RUN.json`)
+

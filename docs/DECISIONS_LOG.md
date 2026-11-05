@@ -32,6 +32,8 @@ This document serves as the official, running audit log of all architectural, me
 | **DEC-22** | AIT-ADS Retired | Do not use AIT-ADS for next-step prediction; restate the ordering question as a limitation | 2.6M alerts reference only 8 distinct techniques (6 overlapping our 109), yielding 46 training examples from one red-team script run 8 times. AIT-ADS is a detector-evaluation benchmark; alert volume was mistaken for sequence diversity at roadmap stage. | `src/eval/ait_feasibility.py`, `docs/ACCURACY_INVESTIGATION.md` section 11 | **Validated** (infeasible) |
 | **DEC-21** | Graph + Tactic + Interaction Pipeline | Node2Vec graph features (A), tactic transitions (B), recency interactions (C), masking (D), XGBRanker head | Built and measured in full. A+B+C add +0.0012 MRR (CI straddles zero); both ranker variants are significantly worse than the 511-feature softprob model (-0.036, CI [-0.043, -0.029]). Only D delivered. | `src/models/graph_features.py`, `src/models/pipeline_ranker.py`, `src/eval/pipeline_final.py` | **Not supported** (negative) |
 | **DEC-17** | Prefix Candidate Masking | Rule out candidates already present in the prefix before ranking, for every model | First-occurrence dedup (DEC-03) makes the target impossible to be a prefix member (verified 0/8,329 train, 0/2,776 val); leaving them in wasted top-k slots and silently advantaged models whose features could learn the constraint. | `src/core/config.py`, `src/models/baselines.py`, `src/models/lightgbm_predictor.py` | Validated |
+| **DEC-26** | Sealed Test, One Confirmatory Run | Score the shipped model and three baselines once on the 543 sealed test sequences, under a protocol fixed before the run | Every earlier figure is cross-validated on the development set; the test split is the only estimate untouched by any selection decision. Pre-registered so the result cannot shape what is reported. | `src/eval/sealed_test.py` | **Validated** (all 3 predictions held) |
+| **DEC-27** | Mitigations Panel From MITRE Reference Data | Join MITRE ATT&CK v20 mitigations and detection strategies onto each forecast; rank them by the shortlist probability they cover | Recommending responses needs no learned model and must not invent advice: MITRE's technique-specific guidance is authoritative and citable. Revoked ids inherit their replacement's guidance; legacy ids are disclosed, not mislabelled. | `src/core/build_mitigation_reference.py`, `src/serve/predictor.py` | Validated (API tests) |
 
 ---
 
@@ -228,3 +230,40 @@ Renamed negative-rule and STOP3 validation outputs to identify their split, metr
 - **Why the +0.0032 is not believed**: it was one of five comparisons against the same baseline (t = 2.11 against a Bonferroni threshold of 2.58, so it fails correction), and it does not replicate across fold partitions -- re-running under CV seeds 42/7/2024 gives +0.0032 / +0.0008 / -0.0001, mean **+0.0013**, with signs disagreeing and two of three not significant.
 - **Status**: **not supported**. Tactic abstraction does not improve next-technique ranking on this dataset. Full detail in `docs/ACCURACY_INVESTIGATION.md` section 9.
 - **Viva defense**: this was the best-motivated hypothesis in the investigation and the prediction was wrong, which is worth saying plainly. The seed-42 result would have been reported as a success under the earlier practice of selecting and reporting on a single split; it was caught by the same discipline that overturned DEC-13, applied to a result this project produced and wanted to be true. One thread is left open: the macro-recall gain (0.2300 to 0.2429) was not stability-checked, because macro recall is not a per-sequence quantity and does not fit the paired bootstrap.
+
+
+#### DEC-26: Sealed Test Split, One Confirmatory Run (pre-registered 2026-11-05)
+- **Authorisation**: the user approved opening the test split on 2026-11-05 ("go ahead with the sealed test"). This is the STOP 3 approval in `docs/AGENTS.md`.
+- **What has touched the test split before this run**: nothing evaluative. Its file schema (column names and three rows) was printed once to write the loader; no model was fitted, scored or selected with it.
+- **Models, fixed in advance**: B1 Majority, B4 Markov-2 (m=5, k=0.001), B5 PrefixSpan (support 0.01, confidence 0.7, Markov-2 back-off), and the **shipped LightGBM artifact** exactly as served (`artifacts/lightgbm_model.joblib`, fitted on all 2,178 development sequences). Baselines are fitted on the same 2,178 sequences. No model, hyperparameter, threshold or feature is changed after the run.
+- **Metrics, fixed in advance**: sequence-balanced MRR (primary), top-1/3/5 and macro recall, with prefix masking (DEC-17), exactly as in the cross-validated protocol (DEC-18). Calibration: expected calibration error on test before and after the served temperature (1.1573).
+- **Pre-registered predictions**:
+  1. *Primary*: LightGBM beats Markov-2 on sequence MRR, paired bootstrap over test sequences (2,000 resamples, seed 42), 95% CI excluding zero.
+  2. *Consistency*: LightGBM test MRR lies within the test split's own 95% half-width (0.0176) of the cross-validated 0.5386, i.e. in [0.5210, 0.5562].
+  3. *Calibration*: temperature scaling lowers ECE on test, as it did out of fold.
+- **Run-once guard**: the script writes `results/test/SEALED_TEST_RUN.json` and refuses to run again unless `--force` is passed, which would itself be recorded here.
+- **Result (run once, 2026-11-05T05:39:33Z)**: all three pre-registered predictions held.
+
+  | Model | seq MRR | top-1 | top-3 | top-5 | macro recall |
+  | :--- | ---: | ---: | ---: | ---: | ---: |
+  | B1 Majority | 0.3089 | 0.1324 | 0.3709 | 0.5320 | 0.0218 |
+  | B4 Markov-2 | 0.4666 | 0.3097 | 0.5513 | 0.6780 | 0.2267 |
+  | B5 PrefixSpan | 0.4520 | 0.2878 | 0.5437 | 0.6776 | 0.1653 |
+  | **LightGBM (shipped)** | **0.5556** | **0.3911** | **0.6495** | **0.7624** | **0.2387** |
+
+  1. *Primary*: LightGBM minus Markov-2 = **+0.0890**, 95% CI **[+0.0737, +0.1032]**. The cross-validated gap was +0.0898; the test split reproduces it almost exactly.
+  2. *Consistency*: test MRR **0.5556** lies inside the pre-registered band [0.5210, 0.5562], near its upper edge. A plausible reason for the small upward shift is that the shipped model trains on all 2,178 development sequences, against 1,742 per CV fold; it is not evidence that the model is better than the CV estimate.
+  3. *Calibration*: ECE on test falls from **0.0711 to 0.0154** with the served temperature; stated confidence 0.419 against observed accuracy 0.410.
+- **Other observations**: 4 test targets (T1110, T1124, T1125, T1497) never occur as labels in development, so no model can rank them; they count as misses for every model. PrefixSpan scores below Markov-2 on test (0.4520 vs 0.4666), whereas on validation they were level -- consistent with the earlier finding that mined rules add nothing over Markov-2.
+- **Status**: the test split is now spent. `results/test/SEALED_TEST_RUN.json` blocks reruns; any further test evaluation would be exploratory and must be labelled as such.
+
+
+#### DEC-27: Mitigations Panel From MITRE Reference Data (2026-11-05)
+- **Context**: analysts asked what to *do* about a forecast. "Has an attack happened?" is not answerable by this model (every training sequence is an attack, so it has no notion of benign activity), but "how to get ahead of the predicted techniques" is answerable from reference data.
+- **Decision**: join MITRE ATT&CK Enterprise v20.0 mitigations (`mitigates` relationships, with MITRE's technique-specific guidance text) and detection strategies (`detects` relationships, with the data components and log sources their analytics read) onto every candidate, and build a response plan ranking each mitigation and data component by the summed probability of the shortlisted techniques it covers.
+- **Alternatives rejected**: (1) LLM-generated advice -- unverifiable and liable to confident errors in a security context; (2) learning recommendations -- there is no outcome data on which responses worked; (3) ranking by count of techniques covered -- ignores that the shortlist is ranked.
+- **Source and provenance**: the official STIX bundle from `github.com/mitre-attack/attack-stix-data`, read 2026-11-05. The bundle (55 MB) is not checked in; the two derived tables in `data/reference/` are, with `attack_response_meta.json` naming the version.
+- **Edge cases handled**: T1562 Impair Defenses was revoked in v20 (replaced by T1685); revoked ids inherit their replacement's rows, labelled `relation = replacement`. Legacy ids absent from Enterprise ATT&CK (T1366-T1369, T1406) are reported as `not_in_attack` rather than as techniques MITRE cannot mitigate. Discovery techniques that MITRE lists no preventive mitigation for are disclosed as `no_mitigation`.
+- **Coverage of the 109-technique vocabulary**: mitigations 87, detection strategies 104.
+- **Limitation**: ranking inherits the forecast's calibration. In a thin context (failure 1 in the report) one over-weighted candidate dominates the plan; the support meter beside the forecast is the signal to read it cautiously. The guidance is MITRE's general advice, not tailored to an environment, and the panel says so.
+

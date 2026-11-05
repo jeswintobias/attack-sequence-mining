@@ -1,0 +1,112 @@
+{
+  "run_at": "2026-11-05T05:39:33+00:00",
+  "forced": false,
+  "decision": "DEC-26",
+  "model_built_at": "2026-10-26T10:11:27+00:00",
+  "cv_seq_mrr": 0.5386,
+  "test_sequences": 543,
+  "test_examples": 2832,
+  "unseen_test_labels": [
+    "T1110",
+    "T1124",
+    "T1125",
+    "T1497"
+  ],
+  "summary": [
+    {
+      "model": "B1_Majority",
+      "seq_mrr": 0.3089,
+      "seq_top_1": 0.1324,
+      "seq_top_3": 0.3709,
+      "seq_top_5": 0.532,
+      "seq_macro_recall": 0.0218,
+      "seq_macro_f1": 0.0115
+    },
+    {
+      "model": "B4_Markov2",
+      "seq_mrr": 0.4666,
+      "seq_top_1": 0.3097,
+      "seq_top_3": 0.5513,
+      "seq_top_5": 0.678,
+      "seq_macro_recall": 0.2267,
+      "seq_macro_f1": 0.1944
+    },
+    {
+      "model": "B5_PrefixSpan",
+      "seq_mrr": 0.452,
+      "seq_top_1": 0.2878,
+      "seq_top_3": 0.5437,
+      "seq_top_5": 0.6776,
+      "seq_macro_recall": 0.1653,
+      "seq_macro_f1": 0.1272
+    },
+    {
+      "model": "LightGBM_shipped",
+      "seq_mrr": 0.5556,
+      "seq_top_1": 0.3911,
+      "seq_top_3": 0.6495,
+      "seq_top_5": 0.7624,
+      "seq_macro_recall": 0.2387,
+      "seq_macro_f1": 0.2318
+    }
+  ],
+  "paired": [
+    {
+      "model_a": "LightGBM_shipped",
+      "model_b": "B4_Markov2",
+      "metric": "rr",
+      "mean_a": 0.555556321234247,
+      "mean_b": 0.4665887258990269,
+      "mean_diff": 0.08896759533522021,
+      "ci_2.5": 0.07365187524447987,
+      "ci_97.5": 0.10324260865278832,
+      "significant": true,
+      "n_sequences": 543,
+      "n_resamples": 2000
+    },
+    {
+      "model_a": "LightGBM_shipped",
+      "model_b": "B5_PrefixSpan",
+      "metric": "rr",
+      "mean_a": 0.555556321234247,
+      "mean_b": 0.4519618759773381,
+      "mean_diff": 0.10359444525690897,
+      "ci_2.5": 0.08831711145176763,
+      "ci_97.5": 0.11845512966505166,
+      "significant": true,
+      "n_sequences": 543,
+      "n_resamples": 2000
+    },
+    {
+      "model_a": "LightGBM_shipped",
+      "model_b": "B1_Majority",
+      "metric": "rr",
+      "mean_a": 0.555556321234247,
+      "mean_b": 0.3088815609299013,
+      "mean_diff": 0.24667476030434582,
+      "ci_2.5": 0.22848142914463887,
+      "ci_97.5": 0.2653696341337829,
+      "significant": true,
+      "n_sequences": 543,
+      "n_resamples": 2000
+    }
+  ],
+  "calibration": {
+    "temperature": 1.1573,
+    "ece_before": 0.0711,
+    "ece_after": 0.0154,
+    "mean_confidence_before": 0.481,
+    "mean_confidence_after": 0.4194,
+    "observed_accuracy": 0.41,
+    "n_examples": 2832
+  },
+  "consistency_band": [
+    0.521,
+    0.5561999999999999
+  ],
+  "verdicts": {
+    "primary_lightgbm_beats_markov2": true,
+    "consistency_within_band": true,
+    "calibration_improves": true
+  }
+}
