@@ -121,6 +121,43 @@ def test_predict_fallback(client):
                   f"{candidate['technique']} probability equals its empirical rate")
 
 
+def test_response_plan(client):
+    print("\nresponse plan (MITRE mitigations and detections)")
+    body = client.post("/api/predict", json={"observed": ["T1078", "T1059"], "top_k": 5}).json()
+    plan = body["response"]
+    check(plan["source"].startswith("MITRE ATT&CK"), f"source is named ({plan['source']})")
+    check(len(plan["actions"]) >= 1, f"mitigations recommended ({len(plan['actions'])})")
+    coverages = [a["coverage"] for a in plan["actions"]]
+    check(coverages == sorted(coverages, reverse=True), "actions ranked by coverage")
+    shortlisted = {c["technique"] for c in body["candidates"]}
+    check(all(set(a["covers"]) <= shortlisted for a in plan["actions"]),
+          "actions only cover shortlisted techniques")
+    by_technique = {c["technique"]: c for c in body["candidates"]}
+    for action in plan["actions"]:
+        expected = sum(by_technique[t]["probability"] for t in action["covers"])
+        check(abs(action["coverage"] - min(expected, 1.0)) < 1e-6,
+              f"{action['id']} coverage is the summed probability of what it covers")
+    check(all(m["guidance"] for c in body["candidates"] for m in c["mitigations"]),
+          "every mitigation carries MITRE's technique-specific guidance")
+    check(len(plan["watch"]) >= 1 and all(w["covers"] for w in plan["watch"]),
+          "telemetry to watch is listed with the techniques it detects")
+
+    revoked = client.post("/api/predict", json={"observed": ["T1059", "T1106"], "top_k": 20}).json()
+    t1562 = next((c for c in revoked["candidates"] if c["technique"] == "T1562"), None)
+    if t1562 is not None:
+        check(t1562["mitigations"] and all(m["relation"] == "replacement" and m["via"] == "T1685"
+                                           for m in t1562["mitigations"]),
+              "T1562, revoked in ATT&CK v20, inherits T1685's mitigations and says so")
+    discovery = client.post("/api/predict", json={"observed": ["T1078", "T1059"], "top_k": 20}).json()
+    without = [c["technique"] for c in discovery["candidates"] if not c["mitigations"]]
+    disclosed = discovery["response"]["no_mitigation"] + discovery["response"]["not_in_attack"]
+    check(set(without) == set(disclosed),
+          f"techniques without a MITRE mitigation are disclosed ({without})")
+    legacy = client.post("/api/predict", json={"observed": ["T1078", "T1082"]}).json()["response"]
+    check("T1368" in legacy["not_in_attack"] and "T1368" not in legacy["no_mitigation"],
+          "a legacy id is reported as outside ATT&CK, not as unmitigable")
+
+
 def test_stage(client):
     print("\nPOST /api/stage")
     response = client.post("/api/stage", json={"observed": ["T1078", "T1059"]})
@@ -223,6 +260,7 @@ def main():
         test_predict(client)
         test_predict_validation(client)
         test_predict_fallback(client)
+        test_response_plan(client)
         test_stage(client)
         test_reconstruct(client)
         test_catalogue(client)

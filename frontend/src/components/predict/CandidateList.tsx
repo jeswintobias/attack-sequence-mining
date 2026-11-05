@@ -60,6 +60,21 @@ function Evidence({ candidate }: { candidate: Candidate }) {
         )}
       </div>
 
+      {candidate.mitigations.length > 0 && (
+        <div>
+          <p className="mb-1.5 font-medium text-ink">MITRE mitigations</p>
+          <p className="text-ink-secondary">
+            {candidate.mitigations.slice(0, 4).map((m, index) => (
+              <span key={m.id}>
+                {index > 0 && ", "}
+                <span className="font-mono text-ink">{m.id}</span> {m.name}
+              </span>
+            ))}
+            {candidate.mitigations.length > 4 && ` and ${candidate.mitigations.length - 4} more`}
+          </p>
+        </div>
+      )}
+
       {rules.length > 0 && (
         <div>
           <p className="mb-1.5 font-medium text-ink">

@@ -94,6 +94,9 @@ ATT&CK ID. You get:
   often it followed the same techniques in past incidents.
 - **Confidence**: how many past incidents match your context. Few matches
   means the percentages are less reliable.
+- **Get ahead of it**: MITRE ATT&CK mitigations and detection telemetry for
+  the shortlist, ranked by how much of the forecast each covers. Expand one for
+  MITRE's guidance on each technique.
 - **Possible orderings**: if you are unsure of the order you saw things in
   (exploratory).
 - **Kill chain**: the 14 ATT&CK tactics; filled dots are tactics already seen,
@@ -161,6 +164,18 @@ Optuna, mlxtend, gensim, plotting and notebook tools.
 | :--- | :--- | :--- |
 | MITRE CTID Sightings v2 | `data/sightings_v2_public.csv` | [Sightings Ecosystem](https://github.com/center-for-threat-informed-defense/sightings_ecosystem) |
 | CPTC-2018 alerts (second dataset) | `data/cptc_2018/` | [tudelft-cda-lab/SAGE](https://github.com/tudelft-cda-lab/SAGE) |
+
+### Mitigation reference data
+
+The mitigations panel reads `data/reference/attack_mitigations.csv` and
+`attack_detections.csv`, extracted from MITRE's ATT&CK STIX bundle. To refresh
+them for a new ATT&CK release, download `enterprise-attack.json` from
+[mitre-attack/attack-stix-data](https://github.com/mitre-attack/attack-stix-data)
+and run:
+
+```bash
+python src/core/build_mitigation_reference.py path/to/enterprise-attack.json
+```
 
 ### Pipeline
 

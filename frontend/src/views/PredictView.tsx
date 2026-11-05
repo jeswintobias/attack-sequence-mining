@@ -12,6 +12,7 @@ import { KillChainStepper } from "../components/predict/KillChainStepper";
 import { ContextPanel } from "../components/predict/ContextPanel";
 import { PathReconstruction } from "../components/predict/PathReconstruction";
 import { Caveats } from "../components/predict/Caveats";
+import { ResponsePlanPanel } from "../components/predict/ResponsePlan";
 
 /**
  * A worked example is loaded on first visit so the application demonstrates
@@ -136,6 +137,31 @@ export function PredictView() {
                 </div>
               ) : null}
             </Card>
+
+            {prediction && (
+              <Card>
+                <CardHeader
+                  title="Get ahead of it"
+                  description="What to block and what to watch, for the shortlist above."
+                  info={
+                    <>
+                      MITRE ATT&amp;CK mitigations and detection telemetry for the
+                      predicted techniques, ranked by how much of the forecast each
+                      covers. Expand a mitigation for MITRE's guidance on each
+                      technique. This is reference data, not something the model
+                      learned.
+                    </>
+                  }
+                />
+                <div className={busy ? "opacity-60 transition-opacity" : undefined}>
+                  <ResponsePlanPanel
+                    key={prediction.candidates.map((c) => c.technique).join(",")}
+                    plan={prediction.response}
+                    candidates={prediction.candidates}
+                  />
+                </div>
+              </Card>
+            )}
 
           </div>
 
