@@ -19,7 +19,9 @@ evaluated one. The build does two things in order:
    sequences) and persists it alongside the Markov tables, the mined PrefixSpan
    rules, the tactic map, the technique names and a model card.
 
-The sealed test split is never loaded.
+The build never loads the test split. That split was spent once, after the
+model was frozen, by `src/eval/test_evaluation.py` (DEC-26); the build only
+copies that run's recorded results from `results/test/` into the model card.
 """
 
 from __future__ import annotations
@@ -65,7 +67,8 @@ CAVEATS = [
     "Several next techniques are usually plausible: a reused two-technique "
     "context is followed by 6.02 distinct techniques on average. Treat the "
     "ranked list as a shortlist, not a verdict.",
-    "Top-1 accuracy is 0.369; top-5 is 0.756. Read the top five, not the top one.",
+    "Top-1 accuracy is 0.369; top-5 is 0.756 (cross-validated; 0.391 and 0.762 "
+    "on 543 held-out test sequences). Read the top five, not the top one.",
     "Techniques already present in the prefix are excluded, because "
     "first-occurrence deduplication (DEC-03) makes them impossible targets. "
     "This is a property of the training data, not of real attacker behaviour.",
@@ -260,6 +263,60 @@ def fit_calibration(examples: pd.DataFrame) -> dict:
     }
 
 
+def held_out_test_summary(results_dir: Path | None = None) -> dict | None:
+    """The recorded confirmatory test run (DEC-26), or None if it has not run.
+
+    Read from `results/test/`, which `src/eval/test_evaluation.py` writes once.
+    Nothing here touches the test split itself.
+    """
+    results_dir = config.RESULTS_DIR / "test" if results_dir is None else results_dir
+    if not (results_dir / "test_run.json").exists():
+        return None
+    run = json.loads((results_dir / "test_run.json").read_text())
+    summary = pd.read_csv(results_dir / "test_summary.csv").set_index("model")
+    paired = pd.read_csv(results_dir / "test_paired.csv")
+    calibration = json.loads((results_dir / "test_calibration.json").read_text())
+    served = summary.loc["LightGBM_served"]
+    vs_markov = paired[(paired["model_b"] == "B4_Markov2") & (paired["metric"] == "rr")].iloc[0]
+    equivalence = calibration["shipped_model_equivalence"]
+
+    def r(value, places=4):
+        return round(float(value), places)
+
+    return {
+        "protocol": "single confirmatory run on the sealed test split (DEC-26): "
+                    "fitted once on all development sequences, scored on unseen "
+                    "sequences; sequence-balanced, 95% bootstrap CIs over sequences",
+        "run_at": run.get("first_run"),
+        "sequences": int(run["test_sequences"]),
+        "examples": int(run["test_examples"]),
+        "measured": {
+            "seq_top_1": r(served["seq_top_1"]),
+            "seq_top_3": r(served["seq_top_3"]),
+            "seq_top_5": r(served["seq_top_5"]),
+            "seq_mrr": r(served["seq_mrr"]),
+            "seq_macro_recall": r(served["seq_macro_recall"]),
+            "seq_macro_f1": r(served["seq_macro_f1"]),
+            "seq_mrr_ci": [r(served["seq_mrr_ci_low"]), r(served["seq_mrr_ci_high"])],
+            "seq_top_1_ci": [r(served["seq_top_1_ci_low"]), r(served["seq_top_1_ci_high"])],
+            "seq_top_5_ci": [r(served["seq_top_5_ci_low"]), r(served["seq_top_5_ci_high"])],
+        },
+        "vs_markov2": {
+            "metric": "seq_mrr",
+            "lightgbm_minus_markov2": r(vs_markov["mean_diff"]),
+            "ci": [r(vs_markov["ci_2.5"]), r(vs_markov["ci_97.5"])],
+        },
+        "calibration": {
+            "mean_displayed_top1_probability": calibration["displayed_mean_top1_probability"],
+            "observed_top1_accuracy": calibration["observed_top1_accuracy"],
+            "ece_raw": calibration["raw_ece"],
+            "ece_displayed": calibration["displayed_ece"],
+        },
+        "shipped_model_identical_rankings": (
+            f"{equivalence['identical_full_rankings']}/{equivalence['examples']}"),
+    }
+
+
 def build(out_dir: Path = ARTIFACT_DIR, skip_cv: bool = False) -> dict:
     from sklearn.preprocessing import LabelEncoder
 
@@ -375,8 +432,12 @@ def build(out_dir: Path = ARTIFACT_DIR, skip_cv: bool = False) -> dict:
             "Fixed-weight ensembling with Markov-2 gains +0.0005; DEC-19",
         ],
         "caveats": CAVEATS,
+        # False: no test example was used to fit, tune or calibrate this model.
         "test_data_loaded": False,
     }
+    held_out = held_out_test_summary()
+    if held_out is not None:
+        card["held_out_test"] = held_out
     (out_dir / "model_card.json").write_text(json.dumps(card, indent=2) + "\n")
 
     for path in sorted(out_dir.iterdir()):

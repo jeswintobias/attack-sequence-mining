@@ -17,7 +17,7 @@
 
 ## Validation & Quality Invariants (Validation is Key)
 - **Self-Validation**: Always validate code, scripts, outputs, dimensions, and data partitions automatically before reporting to the user.
-- **Strict Split Isolation**: Fit on train only, tune on validation only. Never touch test until STOP 3 is approved.
+- **Strict Split Isolation**: Fit on train only, tune on validation only. Never touch test until STOP 3 is approved. STOP 3 was approved on 2026-12-04 and the test split has been spent once (DEC-26, `results/test/`); it must not be used again for any choice.
 - **Metric Integrity**: Headline metrics are unweighted top-1, top-3, top-5 accuracy and MRR over unique sequences. Weighted metrics are secondary. Every reported metric must be labelled MEASURED (from executed code) or ASSUMPTION (design choice).
 - **"What Can Be Wrong" Requirement**: After completing every unit of work, explicitly present a self-critique detailing what could be wrong, potential pitfalls, failure modes, data leakage risks, or methodological threats to validity.
 - **Decisions Log**: Maintain and update `docs/DECISIONS_LOG.md` with every design decision, alternative rejected, and viva justification.

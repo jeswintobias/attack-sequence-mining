@@ -362,3 +362,71 @@ resolved, and neither is grid vs Optuna vs halving.
 `RANDOM_SEED = 42`), unequal candidate sets across model families (Markov ranks 173 techniques, trees
 rank 94), and XGBoost's CV folds use `refit=False`, so its training CV is pessimistic relative to its
 validation score. These remain open; see the review notes for the prioritised list.
+
+## 11. Held-out test evaluation (2026-12-04, DEC-26)
+
+The sealed test split (543 sequences, 2,832 prefix examples) was opened once,
+after the model was frozen, for five models declared in advance. Each model was
+fitted on all 2,178 development sequences and scored with the CV harness
+(prefix masking, sequence-balanced metrics). Before the split was read, the
+5-fold CV was re-run and LightGBM reproduced MRR 0.5386.
+
+Reproduce (needs the 2024 raw file and `python src/core/split.py` first):
+
+```bash
+python src/eval/test_evaluation.py --rerun
+```
+
+### 11.1 Test metrics (MEASURED, `results/test/test_summary.csv`)
+
+| Model | top-1 | top-3 | top-5 | MRR | MRR 95% CI | Macro recall | CV MRR |
+| :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: |
+| B1 Majority | 0.1324 | 0.3709 | 0.5320 | 0.3089 | [0.2960, 0.3219] | 0.0218 | 0.3069 |
+| B3 Markov-1 (k=0.001) | 0.2279 | 0.4765 | 0.6322 | 0.4057 | [0.3889, 0.4221] | 0.1438 | 0.4046 |
+| B4 Markov-2 (m=5) | 0.3097 | 0.5513 | 0.6780 | 0.4666 | [0.4485, 0.4847] | 0.2267 | 0.4487 |
+| B5 PrefixSpan (0.01 / 0.7) | 0.2878 | 0.5437 | 0.6776 | 0.4520 | [0.4337, 0.4710] | 0.1653 | 0.4407 |
+| **LightGBM (served)** | **0.3911** | **0.6495** | **0.7624** | **0.5556** | **[0.5385, 0.5731]** | **0.2387** | 0.5386 |
+
+### 11.2 Paired comparisons on test (MEASURED, `results/test/test_paired.csv`)
+
+LightGBM minus each baseline, per sequence, 2,000 bootstrap draws over sequences.
+
+| Baseline | MRR diff [95% CI] | top-1 diff | top-5 diff | CV MRR diff [95% CI] |
+| :--- | :--- | ---: | ---: | :--- |
+| B1 Majority | +0.2467 [0.2285, 0.2654] | +0.2587 | +0.2304 | +0.2317 [0.2226, 0.2412] |
+| B3 Markov-1 | +0.1499 [0.1342, 0.1656] | +0.1632 | +0.1302 | +0.1340 [0.1264, 0.1415] |
+| B4 Markov-2 | +0.0890 [0.0737, 0.1032] | +0.0814 | +0.0844 | +0.0898 [0.0830, 0.0967] |
+| B5 PrefixSpan | +0.1036 [0.0883, 0.1185] | +0.1033 | +0.0849 | +0.0978 [0.0909, 0.1048] |
+
+All differences are significant. The LightGBM-over-Markov-2 effect is +0.0890
+on test against +0.0898 in CV.
+
+### 11.3 By prefix length (example-level, `results/test/test_by_prefix_len.csv`)
+
+| Observed techniques | Examples | Markov-2 MRR | LightGBM MRR | Lead |
+| :--- | ---: | ---: | ---: | ---: |
+| 2 | 543 | 0.4448 | 0.4701 | +0.025 |
+| 3 | 543 | 0.4670 | 0.5284 | +0.061 |
+| 4 | 450 | 0.4915 | 0.5822 | +0.091 |
+| 5 | 371 | 0.5030 | 0.6130 | +0.110 |
+| 6+ | 925 | 0.5124 | 0.6348 | +0.122 |
+
+Markov-2 reads only the last two techniques, so it gains little from a longer
+history; LightGBM keeps improving as more of the intrusion is observed.
+
+### 11.4 Calibration and artifact identity (`results/test/test_calibration.json`)
+
+- Probabilities as the app displays them (temperature 1.157, observed
+  techniques masked, renormalised): mean top-1 probability **0.419** against an
+  observed top-1 hit rate of **0.410**. ECE 0.0711 raw, **0.0154** displayed.
+- The shipped `artifacts/lightgbm_model.joblib` and the refitted LightGBM rank
+  all 2,832 test prefixes identically.
+
+### 11.5 Reading the result
+
+Every model scores slightly higher on test than in CV, most of all the models
+that benefit from more data (LightGBM +0.017, Markov-2 +0.018, Majority +0.002).
+The test models fit on all 2,178 development sequences, while each CV fold fits
+on about 1,742, which is the likely reason (not separately measured). The CV
+MRR lies inside every model's test CI. Four test targets were never a
+development target and cannot be ranked by any model.
