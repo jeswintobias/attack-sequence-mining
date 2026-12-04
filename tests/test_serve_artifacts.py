@@ -70,9 +70,30 @@ def test_card_metric_matches_documentation(artifacts):
     check(evaluation["measured"]["n_folds"] == config.N_CV_FOLDS,
           f"evaluated over {config.N_CV_FOLDS} folds")
     check(artifacts.card["test_data_loaded"] is False,
-          "card records that the test split was not loaded")
+          "card records that no test data was used to fit the model")
     check(len(artifacts.card["known_negative_results"]) >= 4,
           "card carries the documented negative results")
+
+
+def test_card_held_out_test_matches_recorded_run(artifacts):
+    """The card's test figures must be the ones the confirmatory run wrote."""
+    from artifacts import held_out_test_summary
+
+    print("\nmodel card carries the recorded held-out test run (DEC-26)")
+    held_out = artifacts.card.get("held_out_test")
+    check(held_out is not None, "card has a held_out_test block")
+    if held_out is None:
+        return
+    check(held_out == held_out_test_summary(),
+          "held_out_test equals results/test/ exactly")
+    check(held_out["sequences"] == 543 and held_out["examples"] == 2832,
+          "scored on all 543 test sequences / 2,832 prefixes")
+    low, high = held_out["measured"]["seq_mrr_ci"]
+    check(low <= held_out["measured"]["seq_mrr"] <= high, "test MRR lies inside its CI")
+    check(held_out["vs_markov2"]["ci"][0] > 0,
+          "LightGBM beats Markov-2 on test, CI excludes zero")
+    check(held_out["shipped_model_identical_rankings"] == "2832/2832",
+          "shipped artifact ranks every test prefix as the evaluated model did")
 
 
 def test_calibration_recorded(artifacts):
@@ -240,6 +261,7 @@ def main():
 
     artifacts = test_artifacts_present()
     test_card_metric_matches_documentation(artifacts)
+    test_card_held_out_test_matches_recorded_run(artifacts)
     test_calibration_recorded(artifacts)
     test_contract_normalisation()
     predictor = AttackPathPredictor(artifacts)

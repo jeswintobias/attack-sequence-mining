@@ -1,6 +1,55 @@
-import { CircleSlash, FlaskConical, Scale } from "lucide-react";
-import type { ModelCard } from "../lib/types";
+import { CircleSlash, FlaskConical, Scale, ShieldCheck } from "lucide-react";
+import type { HeldOutTest, ModelCard } from "../lib/types";
 import { Card, CardBody, CardHeader } from "./ui/Card";
+import { InfoTip } from "./ui/InfoTip";
+
+/**
+ * The one number no decision was tuned on: the sealed test split, opened once
+ * after the model was frozen (DEC-26). Shown beside the cross-validated
+ * headline so a reader can see the two agree.
+ */
+function HeldOutTestRow({ test }: { test: HeldOutTest }) {
+  const m = test.measured;
+  const cells = [
+    { label: "top-1", value: m.seq_top_1, ci: m.seq_top_1_ci },
+    { label: "top-3", value: m.seq_top_3 },
+    { label: "top-5", value: m.seq_top_5, ci: m.seq_top_5_ci },
+    { label: "MRR", value: m.seq_mrr, ci: m.seq_mrr_ci },
+  ];
+  return (
+    <div className="mt-4 rounded-md border border-hairline px-3 py-2.5">
+      <div className="mb-2 flex items-center gap-1.5 text-[12px] text-ink-secondary">
+        <ShieldCheck aria-hidden className="size-3.5 text-accent" />
+        <span>
+          Confirmed on {test.sequences.toLocaleString()} unseen incident sequences
+        </span>
+        <InfoTip label="About the held-out test">
+          These sequences were set aside before any modelling and opened once,
+          after the model was frozen. Nothing was tuned on them. Ranges are 95%
+          bootstrap intervals over sequences. The lead over the Markov-2
+          baseline is {test.vs_markov2.lightgbm_minus_markov2.toFixed(3)} MRR
+          (95% CI {test.vs_markov2.ci[0].toFixed(3)} to{" "}
+          {test.vs_markov2.ci[1].toFixed(3)}).
+        </InfoTip>
+      </div>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {cells.map((cell) => (
+          <div key={cell.label}>
+            <dt className="text-[11px] text-ink-muted">{cell.label}</dt>
+            <dd className="font-mono text-[15px] font-semibold text-ink">
+              {cell.value.toFixed(3)}
+            </dd>
+            {cell.ci && (
+              <p className="font-mono text-[10.5px] text-ink-muted">
+                {cell.ci[0].toFixed(3)}–{cell.ci[1].toFixed(3)}
+              </p>
+            )}
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
 
 /**
  * The evaluation, shown in the product.
@@ -14,6 +63,7 @@ import { Card, CardBody, CardHeader } from "./ui/Card";
 export function ModelPerformance({ card }: { card: ModelCard }) {
   const measured = card.evaluation.measured as Record<string, number>;
   const calibration = card.calibration as Record<string, number | string>;
+  const test = card.held_out_test;
 
   const headline = [
     { label: "top-1", value: measured.seq_top_1, note: "one guess" },
@@ -55,7 +105,7 @@ export function ModelPerformance({ card }: { card: ModelCard }) {
             ))}
           </dl>
 
-          
+          {test && <HeldOutTestRow test={test} />}
 
           <dl className="mt-4 grid gap-x-6 gap-y-2 text-[12px] sm:grid-cols-2">
             <div className="flex justify-between gap-3 border-t border-hairline pt-2">
@@ -115,7 +165,23 @@ export function ModelPerformance({ card }: { card: ModelCard }) {
               </p>
             </div>
           </div>
-          
+          {test && (
+            <p className="mt-3 border-t border-hairline pt-2 text-[12px] text-ink-secondary">
+              On the held-out test sequences the shown confidence averages{" "}
+              <span className="font-mono text-ink">
+                {test.calibration.mean_displayed_top1_probability.toFixed(3)}
+              </span>{" "}
+              against an observed top-1 hit rate of{" "}
+              <span className="font-mono text-ink">
+                {test.calibration.observed_top1_accuracy.toFixed(3)}
+              </span>{" "}
+              (error{" "}
+              <span className="font-mono text-ink">
+                {test.calibration.ece_displayed.toFixed(4)}
+              </span>
+              ), so the correction holds on data it never saw.
+            </p>
+          )}
         </CardBody>
       </Card>
 

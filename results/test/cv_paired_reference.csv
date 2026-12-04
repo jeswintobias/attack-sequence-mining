@@ -1,0 +1,5 @@
+model_a,model_b,metric,mean_a,mean_b,mean_diff,ci_2.5,ci_97.5,significant,n_sequences,n_resamples
+LightGBM_served,B1_Majority,rr,0.538581,0.30691,0.231671,0.222644,0.241196,True,2178,2000
+LightGBM_served,B3_Markov1,rr,0.538581,0.404611,0.13397,0.126402,0.141509,True,2178,2000
+LightGBM_served,B4_Markov2,rr,0.538581,0.448737,0.089844,0.083024,0.09672,True,2178,2000
+LightGBM_served,B5_PrefixSpan,rr,0.538581,0.440744,0.097837,0.090859,0.104795,True,2178,2000

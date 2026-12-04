@@ -118,7 +118,7 @@ Kishorekumar Saravanan & CS23I1033 \\
 \vspace{0.2cm}
 \href{https://github.com/jeswintobias/attack-sequence-mining}{\path{github.com/jeswintobias/attack-sequence-mining}}
 \vfill
-{\large October 2026\par}
+{\large December 2026\par}
 \end{titlepage}
 
 % ----------------------------------------------------------------- abstract
@@ -141,7 +141,10 @@ tuned with Optuna.
 Under a 5-fold grouped cross-validation protocol, the selected LightGBM model
 reaches a mean reciprocal rank (MRR) of $0.539$, with top-5 accuracy of
 $0.756$ against $0.369$ top-1, significantly ahead of second-order Markov
-($+0.090$ MRR, 95\% CI $[0.083, 0.097]$). We show that the low top-1 figure is
+($+0.090$ MRR, 95\% CI $[0.083, 0.097]$). On $543$ held-out test sequences,
+sealed throughout development and opened once after the model was frozen, it
+scores $0.556$ MRR and $0.762$ top-5, and its lead over Markov-2 ($+0.089$,
+95\% CI $[0.074, 0.103]$) reproduces the cross-validated estimate. We show that the low top-1 figure is
 a property of the data rather than the model: a reused two-technique context
 is followed by $6.02$ distinct techniques on average. We report, with evidence,
 seven approaches that did \emph{not} improve accuracy (mined-pattern features,
@@ -280,6 +283,9 @@ why the interface shows the evidence beside the number.
   \item A benchmark of ten predictors under a 5-fold grouped cross-validation
   protocol with paired bootstrap confidence intervals, including Optuna
   hyperparameter search for LightGBM and XGBoost.
+  \item A single, pre-declared confirmatory evaluation on a sealed test split,
+  gated on reproducing the cross-validated result, that confirms both the
+  headline accuracy and the margin over the best baseline.
   \item A documented accuracy investigation: eight approaches that did not
   help, each with the measurement and the reason.
   \item A second-dataset transfer study (CPTC-2018) and a feasibility analysis
@@ -295,8 +301,9 @@ describes the dataset and its challenges, and Chapter~\ref{ch:eda} the
 exploratory analysis. Chapter~\ref{ch:method} sets out preprocessing and the
 evaluation protocol. Chapter~\ref{ch:models} presents each model with its
 shortcomings, and Chapter~\ref{ch:improve} the experiments to improve accuracy,
-including those that failed. Chapter~\ref{ch:datasets} covers the second
-datasets. Chapters~\ref{ch:app} and~\ref{ch:system} describe the web
+including those that failed. Chapter~\ref{ch:test} reports the single
+confirmatory run on the held-out test split. Chapter~\ref{ch:datasets} covers
+the second datasets. Chapters~\ref{ch:app} and~\ref{ch:system} describe the web
 application and its architecture. Chapter~\ref{ch:failures} discusses real-world
 scenarios and failure cases, and Chapter~\ref{ch:future} limitations and future
 work.
@@ -395,7 +402,12 @@ Distinct parent techniques & 185 \\
 The row count, $1{,}048{,}575$, is exactly the maximum number of rows in a
 Microsoft Excel worksheet. This suggests the public file was exported through
 Excel and truncated, which we record as a limitation: the released data may
-be a prefix of a larger collection.
+be a prefix of a larger collection. Later evidence supports this reading. In
+November 2026, after this analysis was complete, CTID re-released the file in
+its GitHub repository with $2{,}396{,}012$ rows. We keep the 2024 release
+(DEC-27): the committed split was built from it and only it reproduces
+\path{data/processed/} byte for byte, whereas the re-release yields $2{,}809$
+sequences instead of $2{,}721$.
 
 \section{Challenges in the data}
 \label{sec:challenges}
@@ -769,8 +781,9 @@ $0.0047$, seven and a half times below what the split could see
 
 \begin{itemize}
   \item Train and validation are merged into a \textbf{development set} of
-  2,178 sequences; the 543 test sequences stay \textbf{sealed} and have never
-  been loaded by any experiment, reserved for one final confirmatory run.
+  2,178 sequences; the 543 test sequences stayed \textbf{sealed} through
+  every experiment and were opened exactly once, after the model was frozen,
+  for the confirmatory run in Chapter~\ref{ch:test}.
   \item \textbf{5-fold \texttt{StratifiedGroupKFold}}: grouped by sequence
   (no incident contributes to both sides of a fold) and stratified by length
   bucket. Invariants are verified in code by \texttt{verify\_folds}: folds
@@ -1380,6 +1393,147 @@ reported as successes under the single-holdout practice we started with; the
 cross-validated protocol caught them.
 
 % =============================================================================
+\chapter{Confirmatory Evaluation on the Held-out Test Split}
+\label{ch:test}
+
+Every number so far was measured on the development set. Cross-validation
+estimates generalisation well, but every modelling choice in
+Chapters~\ref{ch:models} and~\ref{ch:improve} was made while looking at
+those folds, so some optimism can remain. The 543 test sequences were set
+aside before any modelling for exactly this reason: to provide one estimate
+that no decision was tuned on. This chapter reports that estimate (DEC-26).
+
+\section{Protocol: one run, declared in advance}
+
+A test split is only worth having if it is used once. The run in
+\path{src/eval/test_evaluation.py} follows five rules.
+
+\begin{enumerate}
+  \item \textbf{Models fixed before loading.} Five models at their
+  development-selected settings: B1 Majority, B3 Markov-1 (add-$k$ $0.001$),
+  B4 Markov-2 ($m=5$), B5 PrefixSpan (support $0.01$, confidence $0.7$) and
+  the served LightGBM. XGBoost was left out on purpose: it sits about $0.015$
+  MRR from LightGBM in cross-validation, below what 543 sequences can resolve
+  (Figure~\ref{fig:resolving}).
+  \item \textbf{Reproduce before opening.} The 5-fold cross-validation is
+  re-run for all five models, and the script refuses to read the test split
+  unless LightGBM reproduces MRR $0.5386$. It reproduced $0.5386$, with B1 at
+  $0.3069$ and B4 at $0.4487$, matching DEC-18.
+  \item \textbf{Same harness.} Each model is fitted once on all 2,178
+  development sequences and scored on the 2,832 test prefixes with the same
+  masking (DEC-17) and sequence-balanced metrics (DEC-15) as the folds.
+  \item \textbf{Honest uncertainty.} 95\% intervals come from 2,000 bootstrap
+  draws over test sequences; model comparisons are paired per sequence.
+  \item \textbf{Spent and recorded.} The run writes the time, the declared
+  models, the SHA-256 of \path{test_sequences.csv} and the library versions to
+  \path{results/test/test_run.json}. A second run refuses unless asked only to
+  reproduce.
+\end{enumerate}
+
+\section{Results}
+
+\begin{table}[H]
+\centering
+\caption{Held-out test results (543 sequences) beside 5-fold CV
+(\path{results/test/test_summary.csv}).}
+\label{tab:test}
+\begin{tabular}{lrrrlr}
+\toprule
+Model & top-1 & top-3 & top-5 & MRR [95\% CI] & CV MRR \\
+\midrule
+B1 Majority & 0.132 & 0.371 & 0.532 & 0.309 [0.296, 0.322] & 0.307 \\
+B3 Markov-1 & 0.228 & 0.476 & 0.632 & 0.406 [0.389, 0.422] & 0.405 \\
+B5 PrefixSpan & 0.288 & 0.544 & 0.678 & 0.452 [0.434, 0.471] & 0.441 \\
+B4 Markov-2 & 0.310 & 0.551 & 0.678 & 0.467 [0.448, 0.485] & 0.449 \\
+\textbf{LightGBM (served)} & \textbf{0.391} & \textbf{0.649} & \textbf{0.762} &
+\textbf{0.556 [0.539, 0.573]} & 0.539 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/test_vs_cv.pdf}
+\caption{Held-out test MRR with 95\% interval against the cross-validated
+estimate, for the five pre-declared models.}
+\label{fig:testcv}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Paired differences, LightGBM minus each baseline, on test and in CV
+(\path{results/test/test_paired.csv}).}
+\label{tab:testpaired}
+\begin{tabular}{lllr}
+\toprule
+Baseline & Test MRR diff [95\% CI] & CV MRR diff [95\% CI] & Test top-5 diff \\
+\midrule
+B1 Majority & $+0.247$ [0.228, 0.265] & $+0.232$ [0.223, 0.241] & $+0.230$ \\
+B3 Markov-1 & $+0.150$ [0.134, 0.166] & $+0.134$ [0.126, 0.142] & $+0.130$ \\
+B5 PrefixSpan & $+0.104$ [0.088, 0.118] & $+0.098$ [0.091, 0.105] & $+0.085$ \\
+B4 Markov-2 & $\mathbf{+0.089}$ [0.074, 0.103] & $+0.090$ [0.083, 0.097] & $+0.084$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Four findings follow.
+
+\begin{enumerate}
+  \item \textbf{The headline effect is confirmed.} LightGBM beats Markov-2 by
+  $+0.089$ MRR on test against $+0.090$ in cross-validation; the intervals
+  overlap almost entirely and both exclude zero. LightGBM beats every baseline
+  on every metric.
+  \item \textbf{No optimism was hidden in the folds.} Test scores sit slightly
+  \emph{above} cross-validation for every model, and the CV value lies inside
+  every test interval. The shift is largest for the models that gain most from
+  more data (LightGBM $+0.017$, Markov-2 $+0.018$, Majority $+0.002$), which
+  fits the fact that the test models fit on all 2,178 sequences while each fold
+  fits on about 1,742. This explanation is plausible but was not separately
+  measured.
+  \item \textbf{The lead grows as more of the intrusion is seen}
+  (Figure~\ref{fig:testlen}). With two observed techniques LightGBM leads
+  Markov-2 by $0.025$; with six or more, by $0.122$. Markov-2 reads only the
+  last two techniques, so a longer history barely helps it, while the trees
+  use the whole prefix. For an analyst, the forecast gets better as the
+  investigation goes on.
+  \item \textbf{Calibration holds on unseen data.} With the application's
+  temperature ($1.157$), masking and renormalisation, the displayed top-1
+  probability averages $0.419$ against an observed top-1 hit rate of $0.410$;
+  expected calibration error falls from $0.071$ (raw) to $0.015$.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/test_by_prefix_len.pdf}
+\caption{Test MRR by number of techniques already observed
+(example-level). The trees' advantage grows with context.}
+\label{fig:testlen}
+\end{figure}
+
+\section{The shipped model is the evaluated model}
+
+The test script also loads \path{artifacts/lightgbm_model.joblib}, the file
+the application serves, and ranks every test prefix with it. Its rankings are
+identical to the freshly refitted LightGBM on all $2{,}832$ of $2{,}832$
+prefixes, and a replica of the application's probability path matches
+\texttt{AttackPathPredictor.predict\_next} exactly. The numbers in
+Table~\ref{tab:test} therefore describe the model a user of \appname{} is
+running, and the application shows them beside the cross-validated headline.
+
+\section{What the test run cannot tell us}
+
+\begin{itemize}
+  \item With a 95\% half-width of about $0.017$ MRR it cannot separate models
+  closer than that, so the negative results of Chapter~\ref{ch:improve} rest
+  on the paired cross-validated comparisons, not on this run.
+  \item Test and development come from one random split of one data source, so
+  this measures generalisation to new incidents of the same kind, not to a
+  different organisation's telemetry.
+  \item Four of the 2,832 test targets never occur as a development target, so
+  no model can rank them; they count as misses for every model.
+\end{itemize}
+
+% =============================================================================
 \chapter{Second Datasets: AIT-ADS and CPTC-2018}
 \label{ch:datasets}
 
@@ -1648,13 +1802,15 @@ has a table toggle, so no value is reachable only by hovering.
 \begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{screenshots/explore_eval.png}
-\caption{Explore: the evaluation section, including the negative results.}
+\caption{Explore: the evaluation section, with the held-out test result beneath the cross-validated headline.}
 \label{fig:explore_eval}
 \end{figure}
 
-The evaluation section (Figure~\ref{fig:explore_eval}) shows the headline
-metrics, calibration before and after correction, and the approaches that did
-not work, with their decision-log references. Listing only successes invites
+The evaluation section (Figure~\ref{fig:explore_eval}) shows the
+cross-validated headline metrics with the held-out test result directly
+beneath them (Chapter~\ref{ch:test}), calibration before and after correction
+together with its check on the test split, and the approaches that did not
+work, with their decision-log references. Listing only successes invites
 the question of what was omitted; putting the negative results in the product
 answers it.
 
@@ -1779,9 +1935,10 @@ drawing them, and avoiding a roughly 1\,MB dependency keeps the bundle small.
 \section{Testing}
 
 \begin{itemize}
-  \item \path{tests/test_serve_artifacts.py}: 49 checks on artifacts,
-  calibration and the fallback.
-  \item \path{tests/test_api.py}: 62 checks on every endpoint,
+  \item \path{tests/test_serve_artifacts.py}: 68 checks on artifacts,
+  calibration, the fallback, and that the model card's held-out test figures
+  are exactly those the confirmatory run recorded.
+  \item \path{tests/test_api.py}: 66 checks on every endpoint,
   validation and disclosure of caveats.
   \item \path{tests/test_prefixspan.py} and
   \path{tests/test_negative_rules.py}: the mining algorithms.
@@ -1826,7 +1983,8 @@ scenario (Figure~\ref{fig:landing}). The shortlist points the analyst at
 encoded command-and-control traffic, tool downloads and log tampering, a
 concrete set of things to check in the next ten minutes rather than a blank
 page. The top five candidates hold 89\% of the model's probability, and the
-true next step is in the top five 76\% of the time.
+true next step is in the top five 76\% of the time, in cross-validation and on
+the held-out test alike.
 
 \paragraph{Scenario 2: a discovery burst.} An EDR raises remote system
 discovery (\tid{T1018}), masquerading (\tid{T1036}) and account discovery
@@ -1924,15 +2082,18 @@ Rare techniques & Long-tailed classes & Macro recall reported; shortlist of five
 \section{Limitations}
 
 \begin{itemize}
-  \item \textbf{The test split is still sealed.} Every number is
-  cross-validated on the development set. One confirmatory run on the 543
-  test sequences remains to be done; with a 95\% half-width of 0.018 it can
-  confirm the large trees-over-Markov effect but not small differences.
+  \item \textbf{One test split, now spent.} The 543-sequence test split
+  confirmed the headline result (Chapter~\ref{ch:test}), but with a 95\%
+  half-width of about 0.017 it cannot adjudicate small differences, and it
+  cannot be reused. Any further model change needs a fresh held-out set.
+  \item \textbf{Data version.} All results use the 2024 release of the
+  sightings file, which appears truncated at the Excel row limit; the larger
+  November 2026 re-release was not used (DEC-27).
   \item \textbf{Reported order.} Whether reported order is execution order
   cannot be settled with either dataset.
   \item \textbf{Single source.} The sightings data comes from one
-  aggregation effort, and the public file appears truncated at the Excel row
-  limit.
+  aggregation effort, so the test split measures generalisation to new
+  incidents of the same kind, not to another organisation's telemetry.
   \item \textbf{Single seed.} Most experiments use \texttt{RANDOM\_SEED = 42};
   only the tactic experiment was replicated across seeds.
   \item \textbf{No live validation.} The model has not been evaluated in a
@@ -1942,6 +2103,11 @@ Rare techniques & Long-tailed classes & Macro recall reported; shortlist of five
 \section{Future work}
 
 \begin{enumerate}
+  \item \textbf{Retrain on the 2026 re-release.} CTID's re-release has more
+  than twice as many rows. Rebuilding the split from it, with a new sealed test
+  set, would show whether more data narrows the gap to the 0.47 oracle top-1;
+  the upward shift from CV to test (Chapter~\ref{ch:test}) suggests the trees
+  are still data-limited.
   \item \textbf{A dataset with both properties.} The key open question needs
   the same incidents in both reported and timestamped form. Partnering with a
   SOC to log ATT\&CK-tagged alerts with timestamps would provide it.
@@ -1976,6 +2142,9 @@ Rare techniques & Long-tailed classes & Macro recall reported; shortlist of five
   stopping rule both distorted comparisons silently.
   \item \textbf{Dataset feasibility.} AIT-ADS took a full analysis of 2.7\,GB to
   rule out.
+  \item \textbf{Upstream data changed under us.} The public sightings file was
+  replaced after our analysis; only a byte-for-byte check of the rebuilt split
+  showed that the new file was a different dataset.
   \item \textbf{Communicating uncertainty.} Designing an interface that
   helps without overstating the model was as demanding as the modelling.
 \end{itemize}
@@ -1989,7 +2158,11 @@ leakage-free sequence dataset, verified that its order carries signal, mined
 it with association, sequential and missing-event rules, and benchmarked ten
 predictors under a cross-validated protocol. LightGBM is the best model:
 0.539 MRR and 0.756 top-5, significantly ahead of Markov chains and past the
-ceiling of any lookup method. Its low top-1 is a property of attacks, which
+ceiling of any lookup method. A single run on 543 held-out sequences,
+declared in advance and opened only after the cross-validated result was
+reproduced, confirmed it: 0.556 MRR and 0.762 top-5, with the margin over
+Markov-2 (+0.089) matching cross-validation and growing as more of an
+intrusion is observed. Its low top-1 is a property of attacks, which
 branch to about six plausible next steps, not of the model.
 
 Just as important are the results that did not work. Mined patterns, tactic
@@ -2188,6 +2361,9 @@ python src/eval/dataset_comparison.py
 # served model (refuses to write unless CV reproduces MRR 0.5386)
 python src/serve/artifacts.py
 
+# held-out test: already spent once (DEC-26); --rerun only reproduces it
+python src/eval/test_evaluation.py --rerun
+
 # report figures
 python report/make_figures.py
 \end{lstlisting}
@@ -2209,7 +2385,7 @@ DEC-05/06 & Permutation test for order signal, and its ID-sorting control \\
 DEC-07 & FP-Growth against Apriori \\
 DEC-08/09 & Custom PrefixSpan and exact-match verification \\
 DEC-10 & PrefixSpan rule predictor with Markov-2 back-off \\
-DEC-11 & Unique-sequence headline metrics; test set sealed \\
+DEC-11 & Unique-sequence headline metrics; test set sealed until STOP 3 \\
 DEC-12/13 & Negative-rule mining; injection not supported \\
 DEC-14/16 & LightGBM and XGBoost with Optuna; XGBoost harness correction \\
 DEC-15 & Sequence-balanced macro metrics \\
@@ -2221,6 +2397,8 @@ DEC-21 & Graph, tactic and interaction pipeline (not supported) \\
 DEC-22 & AIT-ADS retired as infeasible \\
 DEC-23/24 & CPTC-2018 transfer; gap explained by task difficulty \\
 DEC-25 & Serve one model; do not merge datasets \\
+DEC-26 & Single confirmatory run on the sealed test split \\
+DEC-27 & Raw data pinned to the 2024 sightings release \\
 \bottomrule
 \end{tabularx}
 \end{table}

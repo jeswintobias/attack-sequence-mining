@@ -8,7 +8,8 @@ python src/eval/diagnostics.py        # sections 2-5 below
 ```
 
 Outputs land in `results/cv/` and `results/diagnostics/`. The test split is not
-loaded by any script in this document.
+loaded by any script in sections 1-13; section 14 reports the one confirmatory
+test run (DEC-26).
 
 ---
 
@@ -889,3 +890,25 @@ incidents from many organisations. CPTC is the **operationally realistic** one:
 genuine timestamps, alert-stream input, and service-level labels that name what
 is being attacked. They are complementary rather than competing, and the
 difference in scores reflects their difficulty, not the quality of the models.
+
+## 14. The held-out test confirms the development findings (2026-12-04)
+
+The sealed test split was opened once (DEC-26; full tables in
+`docs/RESULTS.md` section 11). It answers the question section 2 said the test
+run could answer: whether the large trees-over-Markov effect survives on data
+no choice was made on.
+
+| Quantity | 5-fold CV (development) | Held-out test |
+| :--- | ---: | ---: |
+| LightGBM MRR | 0.5386 | 0.5556 [0.5385, 0.5731] |
+| LightGBM top-1 / top-5 | 0.3694 / 0.7559 | 0.3911 / 0.7624 |
+| Markov-2 MRR | 0.4487 | 0.4666 |
+| LightGBM minus Markov-2 (paired) | +0.0898 [0.0830, 0.0967] | +0.0890 [0.0737, 0.1032] |
+
+The effect is reproduced almost exactly. The lead also grows with the length of
+the observed prefix (+0.025 at two techniques, +0.122 at six or more), which is
+consistent with section 3: the trees generalise across the whole prefix, while
+lookup methods are limited to the last two techniques. As section 2 predicted,
+the test split cannot separate models closer than about 0.017 MRR, so it says
+nothing new about the negative results in sections 6-10; those stand on the
+paired CV comparisons.
