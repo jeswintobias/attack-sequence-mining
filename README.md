@@ -33,8 +33,14 @@ cd attack-sequence-mining
 docker compose up --build
 ```
 
-Open **http://localhost:8000**. The first build takes a few minutes; later
-starts take seconds. Stop with `Ctrl+C`, or `docker compose down`.
+Open **http://localhost:8000** and create an account (it stays on your
+machine). The first build takes a few minutes; later starts take seconds. Stop
+with `Ctrl+C`, or `docker compose down`.
+
+Compose starts three services in order: **PostgreSQL**, a one-shot **seed**
+job that creates the schema and loads the ATT&CK reference data and the 2,721
+sightings sequences, then the **app**. The data lives in a Docker volume;
+`docker compose down -v` deletes it, and the next `up` seeds it again.
 
 ### Option B: Run locally
 
@@ -49,7 +55,22 @@ npm run build --prefix frontend
 python -m uvicorn src.serve.app:app
 ```
 
-Open **http://127.0.0.1:8000**. API documentation is at `/docs`.
+Open **http://127.0.0.1:8000** and create an account. API documentation is
+at `/docs`.
+
+This runs without a database server: accounts go to a local SQLite file
+(`data/app/attackcast.db`). To use PostgreSQL instead, as Docker does, start
+only the database and point the app at it:
+
+```bash
+docker compose up -d db
+export DATABASE_URL=postgresql+psycopg://attackcast:attackcast-dev@127.0.0.1:5432/attackcast
+python src/db/load.py                  # schema, reference data, sequences; safe to rerun
+python -m uvicorn src.serve.app:app
+```
+
+`.env.example` lists every setting; copy it to `.env` to change the password or
+ports.
 
 ### For frontend development (hot reload)
 
@@ -68,24 +89,52 @@ Open **http://localhost:5173**. Vite forwards `/api` requests to port 8000.
 ### Check it works
 
 ```bash
-curl http://127.0.0.1:8000/api/health
-python tests/test_api.py               # 62 checks
+curl http://127.0.0.1:8000/api/health  # "database" says postgresql or sqlite
+python tests/test_api.py               # 111 checks, accounts on SQLite
 python tests/test_serve_artifacts.py   # 49 checks
 npm run typecheck --prefix frontend
+```
+
+With the database running (`docker compose up -d db`) and `DATABASE_URL` set as
+above, two more runs cover PostgreSQL. Both create a temporary database and
+drop it afterwards, so your data is never touched:
+
+```bash
+python tests/test_api.py               # the same 111 checks, accounts on PostgreSQL
+python tests/test_db.py                # 26 checks: schema, loader, integrity, transitions
 ```
 
 ### Troubleshooting
 
 | Problem | Fix |
 | :--- | :--- |
-| Port 8000 already in use | `docker compose` → change `"8000:8000"` to `"8080:8000"` in `docker-compose.yml`; locally → add `--port 8080` |
+| Port 8000 already in use | `docker compose` → set `ATTACKCAST_PORT=8080` in `.env`; locally → add `--port 8080` |
+| Port 5432 already in use (another PostgreSQL) | set `POSTGRES_PORT=5433` in `.env`, and use that port in `DATABASE_URL` |
 | `No artifacts in .../artifacts` | the model files are missing; re-clone, or rebuild them (Part 2) |
 | Error loading the model after upgrading packages | the model is pickled; install the exact versions in `requirements.txt` |
 | Blank page at :8000 when running locally | run `npm run build --prefix frontend` first |
+| Forgot a password | `python src/serve/accounts.py reset-password <email>` (in Docker: `docker compose exec attackcast python src/serve/accounts.py reset-password <email>`) |
+| Start again with no accounts | SQLite: delete `data/app/attackcast.db`. Docker: `docker compose down -v` (also clears sequences, which the next `up` reloads) |
+| `Load refused, nothing committed` | the database disagrees with `data/processed`; the message names the mismatch, and nothing was changed |
 
 ---
 
 ## Using AttackCast
+
+**Sign in.** Forecasting and the Explore tab need an account. Create one on
+the sign-in page; it is stored only in `data/app/attackcast.db` on the machine
+running AttackCast, and nothing is emailed. New accounts are analysts. Manage
+accounts from the repository root:
+
+```bash
+python src/serve/accounts.py list
+python src/serve/accounts.py set-role <email> reviewer     # analyst | reviewer | admin
+python src/serve/accounts.py reset-password <email>
+```
+
+Passwords need 12 or more characters (a short phrase works) and are hashed
+with scrypt; sessions last 12 idle hours, at most 7 days. If a session expires
+mid-investigation, signing back in restores what you had entered.
 
 **Forecast tab.** Add the techniques you have observed, in order, by name or
 ATT&CK ID. You get:
@@ -125,21 +174,43 @@ src/serve/          FastAPI service
   contract.py       request/response schemas
   artifacts.py      model build (with a reproducibility gate) and load
   predictor.py      forecasting, kill-chain placement, orderings
+  accounts.py       accounts, password hashing, sessions, sign-in throttle
   app.py            API endpoints; also serves the built frontend at /
+src/db/             PostgreSQL store (DEC-29)
+  engine.py         connection from DATABASE_URL, SQLite fallback
+  migrations/       schema as numbered SQL files, applied once each
+  migrate.py        migration runner
+  load.py           ETL: reference data and sequences, checked before commit
 frontend/           Vite + React 19 + TypeScript + Tailwind CSS 4
 artifacts/          the trained model shipped with the app
 results/eda/        data behind the Explore charts
 data/reference/     ATT&CK technique names and tactics
 ```
 
+**Data store.** PostgreSQL holds everything the app reads and writes; the model
+itself stays in memory, so forecasting never waits on the database.
+
+| Tables | Holds |
+| :--- | :--- |
+| `users`, `sessions` | accounts (DEC-28) |
+| `technique`, `tactic`, `mitigation`, `detection_strategy` and their link tables | MITRE ATT&CK reference data, including revoked and legacy ids |
+| `sequence` | one row per attack sequence: an array of technique ids (GIN-indexed for "contains T1059"), occurrence count, original split, and a unique SHA-256 that catches duplicates and guards the sealed test split |
+| `sequence_step` | the same sequences, one row per technique, with foreign keys to `technique` |
+| `transition_counts` | materialised view of what followed what, over the development splits only; it reproduces the shipped model's evidence counts exactly |
+
+Endpoints marked * need a signed-in session (an HttpOnly cookie set by
+`/api/auth/login` or `/api/auth/register`).
+
 | Endpoint | Purpose |
 | :--- | :--- |
-| `POST /api/predict` | ranked next techniques with evidence |
-| `POST /api/stage` | kill-chain placement |
-| `POST /api/reconstruct` | likely orderings of observed techniques |
-| `GET /api/catalogue` | the 109 known techniques |
+| `POST /api/auth/register`, `/login`, `/logout` | create an account, sign in, sign out |
+| `GET /api/auth/me` | the signed-in account |
+| `POST /api/predict` * | ranked next techniques with evidence |
+| `POST /api/stage` * | kill-chain placement |
+| `POST /api/reconstruct` * | likely orderings of observed techniques |
+| `GET /api/catalogue` * | the 109 known techniques |
 | `GET /api/meta` | model card and evaluation |
-| `GET /api/eda[/{id}]` | exploratory charts |
+| `GET /api/eda[/{id}]` * | exploratory charts |
 | `GET /api/health` | liveness |
 
 ---
@@ -156,7 +227,8 @@ pip install -r requirements-research.txt
 ```
 
 `requirements-research.txt` includes the app requirements plus XGBoost,
-Optuna, mlxtend, gensim, plotting and notebook tools.
+Optuna, mlxtend, gensim, PySpark, plotting and notebook tools. The Spark
+pipeline also needs a **Java 17 or 21** runtime (for example Eclipse Temurin).
 
 ### Data (not redistributed)
 
@@ -164,6 +236,11 @@ Optuna, mlxtend, gensim, plotting and notebook tools.
 | :--- | :--- | :--- |
 | MITRE CTID Sightings v2 | `data/sightings_v2_public.csv` | [Sightings Ecosystem](https://github.com/center-for-threat-informed-defense/sightings_ecosystem) |
 | CPTC-2018 alerts (second dataset) | `data/cptc_2018/` | [tudelft-cda-lab/SAGE](https://github.com/tudelft-cda-lab/SAGE) |
+| AIT-ADS alerts (Spark pipeline only, 2.7 GB) | `data/ait_ads/` | [AIT Alert Data Set](https://zenodo.org/records/8263181) |
+
+The sightings file is the official release, byte for byte (same size and MD5 as
+MITRE's published copy). Its 1,048,575 rows are exactly Excel's row limit, so
+the public export itself appears capped; more rows cannot be recovered here.
 
 ### Mitigation reference data
 
@@ -202,6 +279,51 @@ python src/core/cptc_loader.py && python src/eval/cptc_evaluate.py
 python tests/test_prefixspan.py            # our PrefixSpan vs the reference package
 python tests/test_negative_rules.py
 ```
+
+### Spark pipeline (data lake)
+
+The same preprocessing and mining at scale, as a Parquet data lake built with
+PySpark in local mode (DEC-30):
+
+```bash
+python src/spark/pipeline.py                 # every stage
+python src/spark/pipeline.py sightings mining  # or chosen stages
+python src/spark/benchmark.py                # PrefixSpan scaling, ~5 minutes
+python tests/test_spark.py                   # Spark against every independent reference
+```
+
+| Stage | Reads | Writes to `data/lake/` (git-ignored) |
+| :--- | :--- | :--- |
+| `sightings` | raw sightings CSV | `bronze/sightings` (parsed, by year), `silver/sequences`, `gold/examples`, `gold/transitions` |
+| `alerts` | AIT-ADS and CPTC-2018 JSON | `silver/ait_alerts`, `silver/cptc_alerts`, `gold/*_alert_volume` |
+| `mining` | `silver/sequences` | `gold/itemsets`, `gold/patterns`; `results/spark/mining_comparison.csv` |
+| `publish` | the lake | sighting dates, itemsets and patterns into PostgreSQL (needs `DATABASE_URL`) |
+
+Spark's output is checked against the original pandas code run on the raw
+file, the pickled training examples, the shipped model's transition table, the
+committed mining results and the AIT-ADS feasibility counts; every check must
+match exactly. Results and the scaling chart are in `results/spark/`.
+
+### OLTP, OLAP, ETL and ELT
+
+| Pattern | How AttackCast uses it |
+| :--- | :--- |
+| **OLTP** (online transaction processing) | Registration, sign-in and sign-out read or write individual account and session records. The app uses PostgreSQL with Docker or SQLite for local accounts. |
+| **OLAP** (online analytical processing) | PostgreSQL serves aggregate queries over previously loaded data. The `development_sequence_summary` view groups sequences by split and length and includes subtotals. The existing `transition_counts` materialized view stores precomputed transition aggregates. |
+| **ETL** (extract, transform, load) | Spark reads the sightings and alert files, parses and cleans records, and writes the transformed Parquet datasets. Spark computes mining results before the publisher loads them into PostgreSQL. |
+| **ELT** (extract, load, transform) | The sequence loader reads the prepared research data and loads it into a PostgreSQL staging table. SQL then expands the arrays into ordered `sequence_step` rows. PostgreSQL also computes the OLAP rollups from the loaded sequences when queried. |
+
+With the Docker stack running, query the OLAP view from the project directory:
+
+```bash
+docker compose exec db psql -U attackcast -d attackcast -c \
+  "SELECT * FROM development_sequence_summary ORDER BY grouping_level, split, sequence_length;"
+```
+
+Grouping level `0` shows one row per split and length, `1` shows split subtotals,
+and `3` shows the grand total. `distinct_sequences` counts stored sequences and
+`sightings` sums their occurrence counts. The report covers train and validation
+data. The PostgreSQL seed job creates the view as part of the normal migrations.
 
 ### Documentation
 
