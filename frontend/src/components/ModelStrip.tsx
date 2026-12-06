@@ -26,6 +26,7 @@ export function ModelStrip() {
     { label: "top-5", value: measured.seq_top_5?.toFixed(3) },
     { label: "top-1", value: measured.seq_top_1?.toFixed(3) },
     { label: "MRR", value: measured.seq_mrr?.toFixed(4) },
+    { label: "held-out test top-5", value: data.held_out_test?.measured.seq_top_5.toFixed(3) },
     { label: "classes", value: String(data.label_classes) },
     { label: "sequences", value: data.sequences.toLocaleString() },
   ];

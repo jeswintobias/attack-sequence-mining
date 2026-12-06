@@ -89,6 +89,9 @@ Open **http://localhost:5173**. Vite forwards `/api` requests to port 8000.
 ### Check it works
 
 ```bash
+curl http://127.0.0.1:8000/api/health
+python tests/test_api.py               # 66 checks
+python tests/test_serve_artifacts.py   # 68 checks
 curl http://127.0.0.1:8000/api/health  # "database" says postgresql or sqlite
 python tests/test_api.py               # 111 checks, accounts on SQLite
 python tests/test_serve_artifacts.py   # 49 checks
@@ -156,11 +159,17 @@ including the approaches that were tried and did not help.
 
 ### How to read the numbers
 
-| Metric | Value | Meaning |
-| :--- | :--- | :--- |
-| Top-5 accuracy | **0.756** | the true next technique is in the shortlist 3 times in 4 |
-| Top-1 accuracy | 0.369 | first place alone is right about a third of the time |
-| MRR | 0.539 | mean reciprocal rank, 5-fold cross-validated |
+| Metric | Cross-validated | Held-out test | Meaning |
+| :--- | :--- | :--- | :--- |
+| Top-5 accuracy | **0.756** | **0.762** | the true next technique is in the shortlist 3 times in 4 |
+| Top-1 accuracy | 0.369 | 0.391 | first place alone is right more than a third of the time |
+| MRR | 0.539 | 0.556 (95% CI 0.539–0.573) | mean reciprocal rank |
+
+*Cross-validated*: 5-fold over the 2,178 development sequences. *Held-out
+test*: 543 sequences that were set aside before any modelling and opened once,
+after the model was frozen (DEC-26). On the test split the model beats the
+best Markov baseline by +0.089 MRR (95% CI 0.074–0.103), matching the +0.090
+measured in cross-validation.
 
 Top-1 is low because the task is genuinely multi-modal: a repeated
 two-technique context is followed by about 6 different techniques on average.
@@ -234,7 +243,7 @@ pipeline also needs a **Java 17 or 21** runtime (for example Eclipse Temurin).
 
 | Dataset | Place it at | Source |
 | :--- | :--- | :--- |
-| MITRE CTID Sightings v2 | `data/sightings_v2_public.csv` | [Sightings Ecosystem](https://github.com/center-for-threat-informed-defense/sightings_ecosystem) |
+| MITRE CTID Sightings v2 (2024 release) | `data/sightings_v2_public.csv` | [CTID download](https://ctidpublic.blob.core.windows.net/sightings/sightings_v2_public.csv) (25.7 MiB, 1,048,575 rows) |
 | CPTC-2018 alerts (second dataset) | `data/cptc_2018/` | [tudelft-cda-lab/SAGE](https://github.com/tudelft-cda-lab/SAGE) |
 | AIT-ADS alerts (Spark pipeline only, 2.7 GB) | `data/ait_ads/` | [AIT Alert Data Set](https://zenodo.org/records/8263181) |
 
@@ -254,6 +263,12 @@ and run:
 python src/core/build_mitigation_reference.py path/to/enterprise-attack.json
 ```
 
+Use the 2024 release linked above. On 2026-11-20 CTID published a larger
+re-release (2.4M rows) in the
+[Sightings Ecosystem](https://github.com/center-for-threat-informed-defense/sightings_ecosystem)
+repository; it produces a different split and does **not** reproduce
+`data/processed/` (DEC-27).
+
 ### Pipeline
 
 ```bash
@@ -268,6 +283,17 @@ python src/serve/artifacts.py        # train the shipped model (~65 s)
 `artifacts.py` **re-runs the documented 5-fold cross-validation before writing
 anything** and refuses to continue unless it reproduces MRR 0.5386. If it
 writes, the shipped model is provably the evaluated model.
+
+The sealed test split has been **spent once** (DEC-26):
+
+```bash
+python src/eval/test_evaluation.py --rerun   # reproduces results/test/ (~3 min)
+```
+
+It re-runs the CV for five pre-declared models, opens the test split only if
+LightGBM reproduces 0.5386, scores every model on the 543 test sequences, and
+checks that the shipped artifact ranks every test prefix identically. Without
+`--rerun` it refuses, because the split may only be used once.
 
 Experiments, each documented with its result in `docs/`:
 
@@ -331,7 +357,7 @@ data. The PostgreSQL seed job creates the view as part of the normal migrations.
 | :--- | :--- |
 | `docs/ACCURACY_INVESTIGATION.md` | what limits accuracy, with reproduction commands |
 | `docs/DECISIONS_LOG.md` | every design decision and its rationale |
-| `docs/RESULTS.md` | dataset statistics and model comparisons |
+| `docs/RESULTS.md` | dataset statistics, model comparisons and the held-out test result |
 | `docs/WEB_APP_PLAN.md` | the application's design and build log |
 
 Four approaches were measured and did not improve the model: mined pattern

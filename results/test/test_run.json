@@ -1,0 +1,24 @@
+{
+  "event": "single confirmatory evaluation of the sealed test split (STOP 3)",
+  "authorised": "team approval on 2026-12-04; see DEC-26",
+  "first_run": "2026-12-04T13:36:45+00:00",
+  "models_declared_in_advance": [
+    "B1_Majority",
+    "B3_Markov1",
+    "B4_Markov2",
+    "B5_PrefixSpan",
+    "LightGBM_served"
+  ],
+  "test_sequences_csv_sha256": "83ddbe4b65e8ed5d195c10d4244b23176d711c469ce85d83de3cafb94ba6bc7f",
+  "test_sequences": 543,
+  "test_examples": 2832,
+  "development_gate_lightgbm_cv_mrr": 0.53858,
+  "runtime_seconds": 186.0,
+  "versions": {
+    "python": "3.13.7",
+    "lightgbm": "4.7.0",
+    "scikit-learn": "1.9.0",
+    "pandas": "3.0.5",
+    "numpy": "2.5.2"
+  }
+}

@@ -164,7 +164,9 @@ def test_meta(client):
     check(body["application"] == "AttackCast", "card carries the application name")
     check(abs(body["evaluation"]["measured"]["seq_mrr"] - 0.5386) < 0.0015,
           "card exposes the evaluated metric")
-    check(body["test_data_loaded"] is False, "card states the test split was unused")
+    check(body["test_data_loaded"] is False, "card states no test data was used to fit the model")
+    check(body.get("held_out_test", {}).get("sequences") == 543,
+          "card exposes the held-out test result (DEC-26)")
     check(len(body["known_negative_results"]) >= 4,
           "card publishes the negative results")
     check(body["calibration"]["ece_after"] < body["calibration"]["ece_before"],

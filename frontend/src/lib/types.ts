@@ -197,6 +197,34 @@ export interface ModelCard {
   known_negative_results: string[];
   caveats: string[];
   test_data_loaded: boolean;
+  /** The single confirmatory run on the sealed test split (DEC-26). */
+  held_out_test?: HeldOutTest;
+}
+
+export interface HeldOutTest {
+  protocol: string;
+  run_at: string | null;
+  sequences: number;
+  examples: number;
+  measured: {
+    seq_top_1: number;
+    seq_top_3: number;
+    seq_top_5: number;
+    seq_mrr: number;
+    seq_macro_recall: number;
+    seq_macro_f1: number;
+    seq_mrr_ci: [number, number];
+    seq_top_1_ci: [number, number];
+    seq_top_5_ci: [number, number];
+  };
+  vs_markov2: { metric: string; lightgbm_minus_markov2: number; ci: [number, number] };
+  calibration: {
+    mean_displayed_top1_probability: number;
+    observed_top1_accuracy: number;
+    ece_raw: number;
+    ece_displayed: number;
+  };
+  shipped_model_identical_rankings: string;
 }
 
 /** A signed-in AttackCast account (DEC-28). Never carries password material. */

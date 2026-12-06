@@ -236,6 +236,47 @@ ax.set_xlim(0, 0.045)
 ax.grid(axis="y", visible=False)
 save(fig, "resolving_power")
 
+# 13. Held-out test against cross-validation (DEC-26) -------------------------
+tv = pd.read_csv(RES / "test" / "test_vs_cv.csv")
+order = ["B1_Majority", "B3_Markov1", "B5_PrefixSpan", "B4_Markov2", "LightGBM_served"]
+lab = ["B1 Majority", "B3 Markov-1", "B5 PrefixSpan", "B4 Markov-2", "LightGBM (served)"]
+tv = tv.set_index("model").loc[order]
+fig, ax = plt.subplots(figsize=(6.2, 2.9))
+y = list(range(len(order)))
+ax.barh([i + 0.19 for i in y], tv["cv_seq_mrr"], height=0.36, color=GREY,
+        label="5-fold CV (development, 2,178 seq.)")
+bars = ax.barh([i - 0.19 for i in y], tv["test_seq_mrr"], height=0.36, color=BLUE,
+               label="held-out test (543 seq.), 95% CI",
+               xerr=[tv["test_seq_mrr"] - tv["test_mrr_ci_low"],
+                     tv["test_mrr_ci_high"] - tv["test_seq_mrr"]],
+               error_kw={"ecolor": INK, "elinewidth": 0.8, "capsize": 2})
+for bar, high in zip(bars, tv["test_mrr_ci_high"]):
+    ax.text(high + 0.006, bar.get_y() + bar.get_height() / 2,
+            f"{bar.get_width():.3f}", va="center", fontsize=8, color=INK)
+ax.set_yticks(y)
+ax.set_yticklabels(lab)
+ax.set_xlabel("Sequence-balanced MRR")
+ax.set_xlim(0, 0.66)
+ax.grid(axis="y", visible=False)
+ax.legend(loc="lower center", bbox_to_anchor=(0.45, 1.0), ncol=2, fontsize=7.5)
+save(fig, "test_vs_cv")
+
+# 14. Lead over Markov-2 by prefix length on the test split --------------------
+bl = pd.read_csv(RES / "test" / "test_by_prefix_len.csv")
+buckets = ["2", "3", "4", "5", "6+"]
+fig, ax = plt.subplots(figsize=(6.2, 2.6))
+for model, color, name, offset in [("B4_Markov2", GREY, "B4 Markov-2", -0.026),
+                                   ("LightGBM_served", BLUE, "LightGBM (served)", 0.012)]:
+    vals = bl[bl["model"] == model].set_index("bucket").loc[buckets, "mrr"]
+    ax.plot(buckets, vals, marker="o", color=color, lw=2, label=name)
+    for b, v in zip(buckets, vals):
+        ax.text(b, v + offset, f"{v:.3f}", ha="center", fontsize=7, color=color)
+ax.set_xlabel("Techniques already observed (prefix length)")
+ax.set_ylabel("MRR on test (example-level)")
+ax.set_ylim(0.4, 0.68)
+ax.legend(loc="upper left")
+save(fig, "test_by_prefix_len")
+
 # 12. EDA figures produced by src/eda (copied unchanged) ----------------------
 for name in ["01_length_class_share", "02_length_hist_ge4", "03_top20_techniques",
              "04_zipf_rank_freq", "05_monthly_volume", "07_top10_repeated_seqs",

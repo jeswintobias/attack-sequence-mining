@@ -1,0 +1,17 @@
+{
+  "temperature": 1.1573,
+  "examples": 2832,
+  "targets_outside_label_space": 4,
+  "note": "example-level; probabilities as displayed by the app (temperature, mask observed techniques, renormalise)",
+  "raw_mean_top1_probability": 0.481,
+  "raw_ece": 0.0711,
+  "observed_top1_accuracy": 0.41,
+  "displayed_mean_top1_probability": 0.4194,
+  "displayed_ece": 0.0154,
+  "shipped_model_equivalence": {
+    "examples": 2832,
+    "identical_full_rankings": 2832,
+    "identical_top5": 2832,
+    "max_abs_probability_diff": 0.0
+  }
+}
