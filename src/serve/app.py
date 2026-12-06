@@ -9,6 +9,10 @@ Design notes
 Artifacts are loaded once in the lifespan handler, so a request never pays for
 model loading and the process fails fast at startup if artifacts are missing.
 
+Forecasting and exploration endpoints need a signed-in account (DEC-28);
+`/api/health`, `/api/meta` and the `/api/auth/*` endpoints do not, so the
+sign-in page can show what the model is before anyone has an account.
+
 Every prediction response carries the model card's caveats and a `context` block
 describing how much training support the prefix had. That is deliberate: the
 most likely way this API misleads a caller is by returning a confident-looking
@@ -22,9 +26,12 @@ a usable demonstration surface on their own, before any frontend exists.
 from __future__ import annotations
 
 import csv
+import json
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
+from datetime import datetime, timezone
+from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"
@@ -33,14 +40,20 @@ for p in [str(ROOT), str(SRC), str(SRC / "core"), str(SRC / "models"),
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from sqlalchemy import text
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import config
+from accounts import (ABSOLUTE_TIMEOUT, MAX_EMAIL, MAX_NAME, MAX_PASSWORD, SESSION_COOKIE,
+                      Account, AccountError, AccountStore, LoginThrottle, normalise_email)
 from artifacts import ARTIFACT_DIR
+from db.engine import is_postgres, make_engine
+from db.migrate import MIGRATIONS_DIR, migrate
 from contract import (PredictRequest, PredictResponse, ReconstructRequest,
                       ReconstructResponse, StageRequest, StageResponse)
 from predictor import AttackPathPredictor
@@ -81,12 +94,33 @@ async def lifespan(_: FastAPI):
         )
     predictor = AttackPathPredictor()
     STATE["predictor"] = predictor
+    # PostgreSQL when DATABASE_URL is set (schema migrated here, so a fresh
+    # database works), otherwise the SQLite fallback for accounts (DEC-29).
+    engine = make_engine()
+    applied = migrate(engine) if is_postgres(engine) else []
+    STATE["engine"] = engine
+    STATE["accounts"] = AccountStore(engine)
+    if not is_postgres(engine):
+        schema = (MIGRATIONS_DIR / "0006_submissions.sql").read_text()
+        with engine.begin() as conn:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+            for statement in schema.strip().rstrip(";").split(";"):
+                conn.execute(text(statement))
+            columns = conn.exec_driver_sql("PRAGMA table_info(sequence_submission)").mappings()
+            if "training_opt_in" not in {column["name"] for column in columns}:
+                update = (MIGRATIONS_DIR / "0007_observation_consent.sql").read_text()
+                for statement in update.strip().rstrip(";").split(";"):
+                    conn.execute(text(statement))
+    STATE["throttle"] = LoginThrottle()
     card = predictor.artifacts.card
     print(f"AttackCast ready: {card['sequences']:,} sequences, "
           f"{card['label_classes']} classes, "
           f"seq MRR {card['evaluation']['measured']['seq_mrr']:.4f}, "
           f"calibration T={predictor.temperature:.3f}")
+    print(f"Accounts on {engine.dialect.name}"
+          + (f"; migrations applied: {', '.join(applied)}" if applied else ""))
     yield
+    engine.dispose()
     STATE.clear()
 
 
@@ -109,13 +143,32 @@ app = FastAPI(
 )
 
 # The Vite dev server runs on a different origin during development.
+DEV_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=sorted(DEV_ORIGINS),
     allow_credentials=False,
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def same_origin_writes(request: Request, call_next):
+    """Refuse state-changing API calls sent from another site.
+
+    The session cookie is SameSite=Lax, so browsers already withhold it from
+    cross-site POSTs; this checks the Origin header as a second line, as the
+    OWASP CSRF cheat sheet recommends. Requests without an Origin header (curl,
+    the test client) are not browser cross-site requests and pass.
+    """
+    origin = request.headers.get("origin")
+    if (origin and request.method not in ("GET", "HEAD", "OPTIONS")
+            and request.url.path.startswith("/api/")
+            and origin not in DEV_ORIGINS
+            and origin != f"{request.url.scheme}://{request.headers.get('host', '')}"):
+        return JSONResponse({"detail": "Cross-site request refused."}, status_code=403)
+    return await call_next(request)
 
 
 def _predictor() -> AttackPathPredictor:
@@ -125,11 +178,30 @@ def _predictor() -> AttackPathPredictor:
     return predictor
 
 
+def _accounts() -> AccountStore:
+    store = STATE.get("accounts")
+    if store is None:
+        raise HTTPException(503, "The account store is not open")
+    return store
+
+
+def require_account(request: Request) -> Account:
+    """Dependency for every endpoint that needs a signed-in analyst."""
+    account = _accounts().session_account(request.cookies.get(SESSION_COOKIE))
+    if account is None:
+        raise HTTPException(401, "Sign in to use AttackCast.")
+    return account
+
+
+SIGNED_IN = [Depends(require_account)]
+
+
 # ---------------------------------------------------------------- schemas
 class HealthResponse(BaseModel):
     status: str
     application: str
     model_loaded: bool
+    database: str = Field(description="'postgresql', or 'sqlite' for the accounts-only fallback")
     label_classes: int
     calibration_temperature: float
 
@@ -190,6 +262,85 @@ def _read_chart(path: Path) -> tuple[list[str], list[dict], list[str] | None, st
     return fieldnames, records, index, _classify(fieldnames, index or [])
 
 
+class AccountOut(BaseModel):
+    id: int
+    email: str
+    name: str
+    role: str = Field(description="analyst, reviewer or admin")
+    created_at: str
+
+
+class SignInRequest(BaseModel):
+    email: str = Field(max_length=MAX_EMAIL)
+    password: str = Field(max_length=MAX_PASSWORD)
+
+
+class CreateAccountRequest(SignInRequest):
+    name: str = Field(max_length=MAX_NAME)
+
+
+def _open_session(account: Account, request: Request, response: Response) -> None:
+    token = _accounts().start_session(account)
+    response.set_cookie(
+        SESSION_COOKIE, token,
+        max_age=int(ABSOLUTE_TIMEOUT.total_seconds()),
+        httponly=True, samesite="lax", path="/",
+        secure=request.url.scheme == "https",
+    )
+
+
+# ---------------------------------------------------------------- accounts
+@app.post("/api/auth/register", response_model=AccountOut, status_code=201, tags=["accounts"],
+          summary="Create an analyst account and sign in")
+def register(body: CreateAccountRequest, request: Request, response: Response):
+    """New accounts are analysts. A reviewer or admin role is granted from the
+    command line (`python src/serve/accounts.py set-role`), never by sign-up."""
+    try:
+        account = _accounts().create_account(body.name, body.email, body.password)
+    except AccountError as error:
+        raise HTTPException(error.status, error.message) from None
+    _open_session(account, request, response)
+    return account.public()
+
+
+@app.post("/api/auth/login", response_model=AccountOut, tags=["accounts"],
+          summary="Sign in with email and password")
+def login(body: SignInRequest, request: Request, response: Response):
+    """One message for an unknown email and a wrong password, so the form does
+    not reveal who has an account. Repeated failures are throttled."""
+    throttle: LoginThrottle = STATE["throttle"]
+    keys = {"email": normalise_email(body.email),
+            "client": request.client.host if request.client else "unknown"}
+    wait = throttle.retry_after(keys)
+    if wait:
+        minutes = max(1, round(wait / 60))
+        raise HTTPException(
+            429, f"Too many sign-in attempts. Try again in {minutes} minute"
+                 f"{'' if minutes == 1 else 's'}.",
+            headers={"Retry-After": str(wait)})
+    account = _accounts().authenticate(body.email, body.password)
+    if account is None:
+        throttle.fail(keys)
+        raise HTTPException(401, "That email and password don't match.")
+    throttle.clear("email", keys["email"])
+    _open_session(account, request, response)
+    return account.public()
+
+
+@app.post("/api/auth/logout", status_code=204, tags=["accounts"], summary="Sign out")
+def logout(request: Request):
+    _accounts().end_session(request.cookies.get(SESSION_COOKIE))
+    response = Response(status_code=204)
+    response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="lax")
+    return response
+
+
+@app.get("/api/auth/me", response_model=AccountOut, tags=["accounts"],
+         summary="The signed-in account")
+def me(account: Account = Depends(require_account)):
+    return account.public()
+
+
 # ---------------------------------------------------------------- endpoints
 @app.get("/api/health", response_model=HealthResponse, tags=["meta"])
 def health():
@@ -198,6 +349,7 @@ def health():
         status="ok",
         application="AttackCast",
         model_loaded=True,
+        database=STATE["engine"].dialect.name,
         label_classes=predictor.artifacts.card["label_classes"],
         calibration_temperature=predictor.temperature,
     )
@@ -215,7 +367,62 @@ def meta():
     return _predictor().artifacts.card
 
 
+class SubmissionRequest(BaseModel):
+    id: UUID
+    observed: list[str] = Field(min_length=1, max_length=32)
+    next_technique: str | None = None
+    evidence: str | None = Field(default=None, max_length=500)
+    training_opt_in: bool = Field(default=False, strict=True)
+
+
+class SubmissionOut(SubmissionRequest):
+    created_at: str
+
+
+def submission_out(row) -> dict:
+    return {**row, "observed": json.loads(row["observed"]), "training_opt_in": bool(row["training_opt_in"])}
+
+
+@app.post("/api/submissions", response_model=SubmissionOut)
+def submit_observations(body: SubmissionRequest, account: Account = Depends(require_account)):
+    known = _predictor().known
+    if any(technique not in known for technique in body.observed) or (
+        body.next_technique is not None and body.next_technique not in known
+    ):
+        raise HTTPException(422, "Select technique IDs from the AttackCast catalogue.")
+
+    fields = body.model_dump(mode="json")
+    fields["observed"] = json.dumps(body.observed)
+    fields["user_id"] = account.id
+    fields["created_at"] = datetime.now(timezone.utc).isoformat()
+    with STATE["engine"].begin() as conn:
+        conn.execute(text("""
+            INSERT INTO sequence_submission (id, user_id, observed, next_technique, evidence, training_opt_in, created_at)
+            VALUES (:id, :user_id, :observed, :next_technique, :evidence, :training_opt_in, :created_at)
+            ON CONFLICT (id) DO NOTHING
+        """), fields)
+        row = conn.execute(text("""
+            SELECT id, observed, next_technique, evidence, created_at, training_opt_in
+            FROM sequence_submission WHERE id = :id AND user_id = :user_id
+        """), fields).mappings().one_or_none()
+        if row is None or any(row[key] != fields[key] for key in ("observed", "next_technique", "evidence", "training_opt_in")):
+            raise HTTPException(409, "This submission ID was already used.")
+        return submission_out(row)
+
+
+@app.get("/api/submissions", response_model=list[SubmissionOut])
+def my_submissions(account: Account = Depends(require_account)):
+    with STATE["engine"].connect() as conn:
+        rows = conn.execute(text("""
+            SELECT id, observed, next_technique, evidence, created_at, training_opt_in
+            FROM sequence_submission WHERE user_id = :user_id
+            ORDER BY created_at DESC LIMIT 50
+        """), {"user_id": account.id}).mappings()
+        return [submission_out(row) for row in rows]
+
+
 @app.post("/api/predict", response_model=PredictResponse, tags=["predict"],
+          dependencies=SIGNED_IN,
           summary="Rank plausible next techniques")
 def predict(request: PredictRequest):
     """Rank the techniques that might come next.
@@ -239,6 +446,7 @@ def predict(request: PredictRequest):
 
 
 @app.post("/api/stage", response_model=StageResponse, tags=["predict"],
+          dependencies=SIGNED_IN,
           summary="Locate the campaign on the ATT&CK kill chain")
 def stage(request: StageRequest):
     """Kill-chain position from observed and predicted tactics.
@@ -250,6 +458,7 @@ def stage(request: StageRequest):
 
 
 @app.post("/api/reconstruct", response_model=ReconstructResponse, tags=["predict"],
+          dependencies=SIGNED_IN,
           summary="Score plausible orderings of an observed technique set")
 def reconstruct(request: ReconstructRequest):
     """Beam search over orderings of an unordered observation set.
@@ -263,6 +472,7 @@ def reconstruct(request: ReconstructRequest):
 
 
 @app.get("/api/catalogue", response_model=list[CatalogueEntry], tags=["reference"],
+         dependencies=SIGNED_IN,
          summary="Techniques the model accepts, with names and tactics")
 def catalogue():
     """Everything the technique picker needs, including names.
@@ -273,6 +483,7 @@ def catalogue():
 
 
 @app.get("/api/eda", response_model=list[EdaChart], tags=["explore"],
+         dependencies=SIGNED_IN,
          summary="List the available exploratory-analysis charts")
 def eda_index():
     charts = []
@@ -289,6 +500,7 @@ def eda_index():
 
 
 @app.get("/api/eda/{chart_id}", response_model=EdaChartData, tags=["explore"],
+         dependencies=SIGNED_IN,
          summary="Chart data as records")
 def eda_chart(chart_id: str):
     path = EDA_DIR / f"{chart_id}.csv"
@@ -306,6 +518,7 @@ def eda_chart(chart_id: str):
 
 
 @app.get("/api/eda/{chart_id}/image", tags=["explore"],
+         dependencies=SIGNED_IN,
          summary="Pre-rendered chart image, as a fallback")
 def eda_image(chart_id: str):
     path = EDA_DIR / f"{chart_id}.png"
@@ -314,7 +527,21 @@ def eda_image(chart_id: str):
     return FileResponse(path, media_type="image/png")
 
 
-# The built frontend is served from the same process in Stage 5. Mounted last so
-# it never shadows an /api route, and only when a build is present.
+class SinglePageApp(StaticFiles):
+    """Static files, falling back to index.html for client-side routes such as
+    /sign-in, so reloading one of them does not 404. Unknown /api paths still
+    404: they never reach here as pages."""
+
+    async def get_response(self, path: str, scope):
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as error:
+            if error.status_code != 404 or path.startswith("api"):
+                raise
+            return await super().get_response("index.html", scope)
+
+
+# The built frontend is served from the same process. Mounted last so it never
+# shadows an /api route, and only when a build is present.
 if FRONTEND_DIST.exists():
-    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
+    app.mount("/", SinglePageApp(directory=FRONTEND_DIST, html=True), name="frontend")

@@ -5,20 +5,29 @@
  * shape. FastAPI returns validation problems as 422 with a `detail` payload
  * that is either a string or a list of field errors; both are flattened into a
  * readable message rather than shown as raw JSON.
+ *
+ * A 401 from any non-account endpoint means the session ended while the app was
+ * open. The client announces it with UNAUTHORISED_EVENT and the auth provider
+ * returns the analyst to the sign-in page, so no view handles expiry itself.
  */
 
 import type {
+  Account,
   CatalogueEntry,
   EdaChart,
   EdaChartData,
   Health,
   ModelCard,
+  ObservationSubmission,
+  SavedSubmission,
   PredictResponse,
   ReconstructResponse,
   StageResponse,
 } from "./types";
 
 const BASE = "/api";
+
+export const UNAUTHORISED_EVENT = "attackcast:unauthorised";
 
 export class ApiError extends Error {
   constructor(
@@ -64,6 +73,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     );
   }
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("/auth/")) {
+      window.dispatchEvent(new Event(UNAUTHORISED_EVENT));
+    }
     let message = `${response.status} ${response.statusText}`;
     try {
       const body = (await response.json()) as { detail?: unknown };
@@ -79,6 +91,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         : undefined,
     );
   }
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
@@ -105,4 +118,17 @@ export const api = {
   edaIndex: () => request<EdaChart[]>("/eda"),
   edaChart: (id: string) => request<EdaChartData>(`/eda/${encodeURIComponent(id)}`),
   edaImageUrl: (id: string) => `${BASE}/eda/${encodeURIComponent(id)}/image`,
+
+  submitObservations: (submission: ObservationSubmission) =>
+    post<SavedSubmission>("/submissions", submission),
+  mySubmissions: () => request<SavedSubmission[]>("/submissions"),
+
+  auth: {
+    me: () => request<Account>("/auth/me"),
+    signIn: (email: string, password: string) =>
+      post<Account>("/auth/login", { email, password }),
+    createAccount: (name: string, email: string, password: string) =>
+      post<Account>("/auth/register", { name, email, password }),
+    signOut: () => request<void>("/auth/logout", { method: "POST" }),
+  },
 };

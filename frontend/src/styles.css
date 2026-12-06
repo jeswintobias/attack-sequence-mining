@@ -171,3 +171,10 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Form fields keep their shape on focus: the global rule above rounds every
+   focused element to 4px, which would visibly reshape an 8px field. */
+.ac-field:focus-visible {
+  outline-offset: 0;
+  border-radius: 0.5rem;
+}

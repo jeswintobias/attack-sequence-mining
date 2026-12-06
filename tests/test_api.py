@@ -10,11 +10,25 @@ These tests guard the contract the frontend will be written against, plus the
 disclosure behaviours that keep the API honest: caveats on every prediction,
 training support reported alongside probabilities, and the out-of-distribution
 fallback declared rather than hidden.
+
+Accounts (DEC-28) are tested first, against a throwaway database, and leave the
+client signed in, so every later test also exercises the protected routes.
+
+The backend follows DATABASE_URL, as the app does (DEC-29). Without it the
+accounts use a temporary SQLite file; with it, a temporary database is created
+on that PostgreSQL server and dropped afterwards, so run the suite both ways:
+  python tests/test_api.py
+  DATABASE_URL=postgresql+psycopg://attackcast:attackcast-dev@127.0.0.1:5432/attackcast \
+      python tests/test_api.py
 """
 
 from __future__ import annotations
 
+import os
 import sys
+import tempfile
+from contextlib import contextmanager
+from datetime import timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,7 +40,11 @@ for p in [str(ROOT), str(SRC), str(SRC / "core"), str(SRC / "models"),
 
 from fastapi.testclient import TestClient
 
-from app import app
+from sqlalchemy import text
+
+from accounts import IDLE_TIMEOUT, SESSION_COOKIE, _now, _token_hash, password_problems
+from app import STATE, app
+from db.engine import temporary_database
 
 FAILURES: list[str] = []
 
@@ -39,6 +57,95 @@ def check(condition: bool, message: str):
         FAILURES.append(message)
 
 
+ANALYST = {"name": "Test Analyst", "email": "analyst@example.test",
+           "password": "orange kettle drifts north"}
+
+
+def test_accounts(client):
+    print("\naccounts")
+    check(client.post("/api/predict", json={"observed": ["T1078"]}).status_code == 401,
+          "forecasting needs a signed-in account")
+    check(client.get("/api/eda").status_code == 401, "exploration needs a signed-in account")
+    check(client.get("/api/health").status_code == 200, "health stays public")
+    check(client.get("/api/meta").status_code == 200,
+          "model card stays public, for the sign-in page")
+    check(client.get("/api/auth/me").status_code == 401, "no account before sign-in")
+
+    weak = [
+        ({**ANALYST, "password": "short pass"}, "a password under 12 characters"),
+        ({**ANALYST, "password": "analyst-and-more-words"}, "a password containing the email name"),
+        ({**ANALYST, "password": "my password is long"}, "a password built on 'password'"),
+        ({**ANALYST, "email": "not-an-email"}, "a malformed email"),
+        ({**ANALYST, "name": "   "}, "an empty name"),
+    ]
+    for body, label in weak:
+        response = client.post("/api/auth/register", json=body)
+        check(response.status_code == 422, f"refuses {label} ({response.status_code})")
+    check(password_problems("orange kettle drifts north", "analyst@example.test") == [],
+          "a long passphrase passes without composition rules")
+
+    created = client.post("/api/auth/register", json=ANALYST)
+    check(created.status_code == 201, "creates an account")
+    body = created.json()
+    check(body["role"] == "analyst", "new accounts are analysts")
+    check("password" not in str(body).lower(), "no password material in the response")
+    cookie = created.headers.get("set-cookie", "").lower()
+    check(SESSION_COOKIE in cookie and "httponly" in cookie and "samesite=lax" in cookie,
+          "session cookie is HttpOnly and SameSite=Lax")
+    check(client.get("/api/auth/me").json()["email"] == ANALYST["email"],
+          "signed in straight after creating the account")
+
+    duplicate = client.post("/api/auth/register",
+                            json={**ANALYST, "email": "  Analyst@Example.TEST "})
+    check(duplicate.status_code == 409, "the same email, differently cased, is refused")
+
+    store = STATE["accounts"]
+    with store.engine.connect() as conn:
+        stored = list(conn.execute(text("SELECT token_hash FROM sessions")).scalars())
+        hashes = list(conn.execute(text("SELECT password_hash FROM users")).scalars())
+    token = client.cookies.get(SESSION_COOKIE)
+    check(token not in stored and len(stored) == 1, "only a hash of the session token is stored")
+    check(hashes[0].startswith("scrypt$131072$8$1$"), "password stored as an scrypt hash")
+
+    check(client.post("/api/auth/logout").status_code == 204, "signs out")
+    check(client.get("/api/auth/me").status_code == 401, "signed out means no account")
+    check(client.post("/api/predict", json={"observed": ["T1078"]}).status_code == 401,
+          "signed out means no forecasts")
+
+    wrong = client.post("/api/auth/login", json={**ANALYST, "password": "orange kettle drifts south"})
+    unknown = client.post("/api/auth/login", json={**ANALYST, "email": "nobody@example.test"})
+    check(wrong.status_code == unknown.status_code == 401, "wrong password and unknown email are 401")
+    check(wrong.json()["detail"] == unknown.json()["detail"],
+          "wrong password and unknown email read the same, so accounts are not revealed")
+
+    cross_site = client.post("/api/auth/login", json=ANALYST,
+                             headers={"Origin": "https://attacker.example"})
+    check(cross_site.status_code == 403, "a sign-in posted from another site is refused")
+
+    for _ in range(5):
+        client.post("/api/auth/login",
+                    json={"email": "target@example.test", "password": "guess guess guess"})
+    throttled = client.post("/api/auth/login",
+                            json={"email": "target@example.test", "password": "guess guess guess"})
+    check(throttled.status_code == 429 and int(throttled.headers["retry-after"]) > 0,
+          "the sixth failure in a row for one email is throttled")
+
+    signed_in = client.post("/api/auth/login",
+                            json={**ANALYST, "email": " ANALYST@example.test"})
+    check(signed_in.status_code == 200, "signs in, ignoring email case and spacing")
+    check(client.get("/api/auth/me").status_code == 200, "the session is live after sign-in")
+
+    # Idle expiry, on a second session so the client's own stays live.
+    account = store.authenticate(ANALYST["email"], ANALYST["password"])
+    idle = store.start_session(account)
+    stale = store.timestamp(_now() - IDLE_TIMEOUT - timedelta(minutes=1))
+    with store.engine.begin() as conn:
+        conn.execute(text("UPDATE sessions SET last_seen = :stale WHERE token_hash = :key"),
+                     {"stale": stale, "key": _token_hash(idle)})
+    check(store.session_account(idle) is None, "a session idle for over 12 hours has ended")
+    check(client.get("/api/auth/me").status_code == 200, "other sessions are unaffected")
+
+
 def test_meta(client):
     print("\nmeta endpoints")
     health = client.get("/api/health")
@@ -46,6 +153,8 @@ def test_meta(client):
     body = health.json()
     check(body["application"] == "AttackCast", "application is named AttackCast")
     check(body["model_loaded"] is True, "model reports loaded")
+    backend = "postgresql" if os.environ.get("DATABASE_URL") else "sqlite"
+    check(body["database"] == backend, f"health names the account backend ({body['database']})")
     check(body["calibration_temperature"] > 1.0,
           f"calibration temperature exposed ({body['calibration_temperature']})")
 
@@ -247,25 +356,47 @@ def test_openapi(client):
     paths = set(body["paths"])
     expected = {"/api/health", "/api/meta", "/api/predict", "/api/stage",
                 "/api/reconstruct", "/api/catalogue", "/api/eda",
-                "/api/eda/{chart_id}", "/api/eda/{chart_id}/image"}
+                "/api/eda/{chart_id}", "/api/eda/{chart_id}/image",
+                "/api/auth/register", "/api/auth/login", "/api/auth/logout",
+                "/api/auth/me"}
     check(expected <= paths, f"all endpoints documented ({len(expected)})")
+
+
+@contextmanager
+def throwaway_backend():
+    """A fresh account database for this run, on whichever backend DATABASE_URL picks."""
+    server = os.environ.get("DATABASE_URL")
+    if server:
+        with temporary_database(server) as url:
+            os.environ["DATABASE_URL"] = url
+            try:
+                yield "PostgreSQL (temporary database)"
+            finally:
+                os.environ["DATABASE_URL"] = server
+    else:
+        with tempfile.TemporaryDirectory() as scratch:
+            os.environ["ATTACKCAST_DB"] = str(Path(scratch) / "accounts.db")
+            yield "SQLite (temporary file)"
 
 
 def main():
     print("=" * 70)
     print("ATTACKCAST API TESTS")
     print("=" * 70)
-    with TestClient(app) as client:
-        test_meta(client)
-        test_predict(client)
-        test_predict_validation(client)
-        test_predict_fallback(client)
-        test_response_plan(client)
-        test_stage(client)
-        test_reconstruct(client)
-        test_catalogue(client)
-        test_eda(client)
-        test_openapi(client)
+    with throwaway_backend() as backend:
+        print(f"Accounts backend: {backend}")
+        with TestClient(app) as client:
+            test_accounts(client)  # leaves the client signed in
+            test_meta(client)
+            test_predict(client)
+            test_predict_validation(client)
+            test_predict_fallback(client)
+            test_response_plan(client)
+            test_stage(client)
+            test_reconstruct(client)
+            test_catalogue(client)
+            test_eda(client)
+            test_openapi(client)
 
     print("\n" + "=" * 70)
     if FAILURES:

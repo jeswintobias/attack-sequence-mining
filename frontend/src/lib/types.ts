@@ -198,3 +198,26 @@ export interface ModelCard {
   caveats: string[];
   test_data_loaded: boolean;
 }
+
+/** A signed-in AttackCast account (DEC-28). Never carries password material. */
+export type Role = "analyst" | "reviewer" | "admin";
+
+export interface Account {
+  id: number;
+  email: string;
+  name: string;
+  role: Role;
+  created_at: string;
+}
+
+export interface ObservationSubmission {
+  id: string;
+  observed: string[];
+  next_technique: string | null;
+  evidence: string | null;
+  training_opt_in: boolean;
+}
+
+export interface SavedSubmission extends ObservationSubmission {
+  created_at: string;
+}

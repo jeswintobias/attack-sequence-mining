@@ -1,6 +1,8 @@
 import { useRef } from "react";
-import { Radar } from "lucide-react";
+import { Brand } from "./Brand";
 import { ThemeToggle } from "./ThemeToggle";
+import { UserMenu } from "./UserMenu";
+import type { Account } from "../lib/types";
 import { cn } from "../lib/utils";
 
 export type TabId = "predict" | "explore";
@@ -19,9 +21,11 @@ export const TABS: { id: TabId; label: string; hint: string }[] = [
 export function Header({
   active,
   onChange,
+  account,
 }: {
   active: TabId;
   onChange: (id: TabId) => void;
+  account: Account;
 }) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
 
@@ -43,21 +47,8 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-20 border-b border-hairline bg-plane/90 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl items-center gap-6 px-6 py-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span
-            aria-hidden
-            className="grid size-8 place-items-center rounded-lg bg-accent text-accent-ink"
-          >
-            <Radar className="size-[18px]" />
-          </span>
-          <div className="min-w-0 leading-tight">
-            <p className="text-[15px] font-semibold tracking-tight text-ink">AttackCast</p>
-            <p className="hidden truncate text-[12px] text-ink-secondary sm:block">
-              Where the intrusion goes next, ranked by evidence
-            </p>
-          </div>
-        </div>
+      <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-3 sm:gap-3 sm:px-6">
+        <Brand tagline />
 
         <nav
           role="tablist"
@@ -94,6 +85,7 @@ export function Header({
         </nav>
 
         <ThemeToggle />
+        <UserMenu account={account} />
       </div>
     </header>
   );
