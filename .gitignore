@@ -40,3 +40,9 @@ data/cptc_2018/
 frontend/node_modules/
 frontend/dist/
 frontend/*.tsbuildinfo
+
+# Local account database (DEC-28): user accounts and sessions, never committed
+data/app/
+
+# Spark data lake (DEC-30): rebuilt from the raw files by src/spark/pipeline.py
+data/lake/

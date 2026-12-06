@@ -13,6 +13,9 @@ choices are worth stating because they are not accidental:
   travels with the answer rather than being buried.
 - Every prediction carries `caveats`, populated from the model card. The
   reported-order limitation has to reach the interface.
+- Mitigations and detections are MITRE ATT&CK reference data, joined onto the
+  forecast. They say what MITRE recommends for a technique, not what this model
+  learned, and `response.source` names the ATT&CK version they come from.
 """
 
 from __future__ import annotations
@@ -43,6 +46,31 @@ class TransitionEvidence(BaseModel):
     probability: float = Field(ge=0.0, le=1.0)
 
 
+Relation = Literal["own", "sub-technique", "replacement"]
+
+
+class Mitigation(BaseModel):
+    """A MITRE mitigation for one technique, with MITRE's guidance for that technique."""
+
+    id: str = Field(description="ATT&CK mitigation id, e.g. M1031")
+    name: str
+    guidance: str = Field(description="MITRE's text on the mitigates relationship")
+    relation: Relation = Field(description="own, rolled up from a sub-technique, or "
+                                           "inherited from the technique that replaced it")
+    via: str | None = Field(default=None, description="Sub-technique or replacement it came from")
+
+
+class Detection(BaseModel):
+    """A MITRE detection strategy for one technique and the telemetry it reads."""
+
+    id: str = Field(description="ATT&CK detection strategy id, e.g. DET0516")
+    name: str
+    data_components: list[str] = Field(default_factory=list)
+    log_sources: list[str] = Field(default_factory=list)
+    relation: Relation
+    via: str | None = None
+
+
 class Candidate(BaseModel):
     """One possible next technique, with the evidence supporting it."""
 
@@ -53,6 +81,45 @@ class Candidate(BaseModel):
     tactics: list[str] = Field(default_factory=list)
     transitions: list[TransitionEvidence] = Field(default_factory=list)
     rules: list[RuleEvidence] = Field(default_factory=list)
+    mitigations: list[Mitigation] = Field(default_factory=list)
+    detections: list[Detection] = Field(default_factory=list)
+
+
+class RecommendedAction(BaseModel):
+    """A mitigation, ranked by how much of the shortlist's probability it covers."""
+
+    id: str
+    name: str
+    coverage: float = Field(ge=0.0, le=1.0, description="Summed probability of the "
+                                                        "shortlisted techniques it mitigates")
+    covers: list[str] = Field(description="Shortlisted techniques it mitigates, by rank")
+
+
+class WatchItem(BaseModel):
+    """A telemetry source, ranked by how much of the shortlist it can detect."""
+
+    data_component: str
+    coverage: float = Field(ge=0.0, le=1.0)
+    covers: list[str]
+    log_sources: list[str] = Field(default_factory=list)
+
+
+class ResponsePlan(BaseModel):
+    """What to do about the shortlist, from MITRE ATT&CK reference data."""
+
+    actions: list[RecommendedAction] = Field(default_factory=list)
+    watch: list[WatchItem] = Field(default_factory=list)
+    no_mitigation: list[str] = Field(
+        default_factory=list,
+        description="Shortlisted Enterprise ATT&CK techniques MITRE lists no "
+                    "preventive mitigation for",
+    )
+    not_in_attack: list[str] = Field(
+        default_factory=list,
+        description="Shortlisted ids absent from the current Enterprise ATT&CK release "
+                    "(legacy or other-matrix ids), so MITRE has no guidance to join",
+    )
+    source: str = Field(description="Where the reference data comes from")
 
 
 class ContextInfo(BaseModel):
@@ -112,6 +179,7 @@ class ModelInfo(BaseModel):
 
 class PredictResponse(BaseModel):
     candidates: list[Candidate]
+    response: ResponsePlan
     context: ContextInfo
     model: ModelInfo
     caveats: list[str]

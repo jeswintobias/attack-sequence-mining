@@ -1,0 +1,27 @@
+multiplier,rows,implementation,cores,seconds,patterns,correct
+1,4291,"ours, one row per sighting",1,0.113,1873,True
+1,4291,Spark MLlib,10,0.441,1873,True
+1,4291,"ours, unique sequences",1,0.08,1873,True
+5,21455,"ours, one row per sighting",1,0.607,1873,True
+5,21455,Spark MLlib,10,0.618,1873,True
+5,21455,"ours, unique sequences",1,0.076,1873,True
+10,42910,"ours, one row per sighting",1,1.127,1873,True
+10,42910,Spark MLlib,10,0.673,1873,True
+10,42910,"ours, unique sequences",1,0.061,1873,True
+25,107275,"ours, one row per sighting",1,2.768,1873,True
+25,107275,Spark MLlib,10,1.123,1873,True
+25,107275,"ours, unique sequences",1,0.062,1873,True
+50,214550,"ours, one row per sighting",1,5.75,1873,True
+50,214550,Spark MLlib,10,1.889,1873,True
+50,214550,"ours, unique sequences",1,0.069,1873,True
+100,429100,"ours, one row per sighting",1,13.4,1873,True
+100,429100,Spark MLlib,10,3.567,1873,True
+100,429100,"ours, unique sequences",1,0.065,1873,True
+200,858200,"ours, one row per sighting",1,29.611,1873,True
+200,858200,Spark MLlib,10,5.764,1873,True
+200,858200,"ours, unique sequences",1,0.062,1873,True
+200,858200,"Spark MLlib, core sweep",1,23.512,1873,True
+200,858200,"Spark MLlib, core sweep",2,11.831,1873,True
+200,858200,"Spark MLlib, core sweep",4,7.469,1873,True
+200,858200,"Spark MLlib, core sweep",8,5.888,1873,True
+200,858200,"Spark MLlib, core sweep",10,7.129,1873,True

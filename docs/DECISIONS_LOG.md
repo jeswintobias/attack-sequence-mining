@@ -34,6 +34,11 @@ This document serves as the official, running audit log of all architectural, me
 | **DEC-17** | Prefix Candidate Masking | Rule out candidates already present in the prefix before ranking, for every model | First-occurrence dedup (DEC-03) makes the target impossible to be a prefix member (verified 0/8,329 train, 0/2,776 val); leaving them in wasted top-k slots and silently advantaged models whose features could learn the constraint. | `src/core/config.py`, `src/models/baselines.py`, `src/models/lightgbm_predictor.py` | Validated |
 | **DEC-26** | Confirmatory Test Run (STOP 3) | Open the sealed 543-sequence test split once, for five models declared in advance, after re-deriving CV; record the run | The one estimate no decision was tuned on. LightGBM: test MRR 0.5556 [0.5385, 0.5731], top-5 0.7624; beats Markov-2 by +0.0890 [0.0737, 0.1032] (CV: +0.0898); shipped artifact ranks all 2,832 test prefixes identically | `src/eval/test_evaluation.py`, `results/test/` | Validated |
 | **DEC-27** | Raw Data Version Pinned | Use the 2024-08-14 `sightings_v2_public.csv` (1,048,575 rows, CTID Azure host), not the 2026-11-20 GitHub re-release (2.4M rows) | The committed split was built from the 2024 file and only it reproduces `data/processed/*.csv` byte for byte; the new release yields 2,809 sequences, not 2,721 | `data/sightings_v2_public.csv` (not tracked), `README.md` | Validated |
+| **DEC-26** | Sealed Test, One Confirmatory Run | Score the shipped model and three baselines once on the 543 sealed test sequences, under a protocol fixed before the run | Every earlier figure is cross-validated on the development set; the test split is the only estimate untouched by any selection decision. Pre-registered so the result cannot shape what is reported. | `src/eval/sealed_test.py` | **Validated** (all 3 predictions held) |
+| **DEC-27** | Mitigations Panel From MITRE Reference Data | Join MITRE ATT&CK v20 mitigations and detection strategies onto each forecast; rank them by the shortlist probability they cover | Recommending responses needs no learned model and must not invent advice: MITRE's technique-specific guidance is authoritative and citable. Revoked ids inherit their replacement's guidance; legacy ids are disclosed, not mislabelled. | `src/core/build_mitigation_reference.py`, `src/serve/predictor.py` | Validated (API tests) |
+| **DEC-28** | Local Accounts and Sign-In | Forecasting and exploration require a signed-in account; accounts and sessions live in a SQLite file on the AttackCast server | Submissions, review and retraining (the roadmap) all need to know who did what; a local store keeps the app runnable from a fresh clone with nothing to configure and nothing sent to a third party. | `src/serve/accounts.py`, `src/serve/app.py`, `frontend/src/views/AuthView.tsx` | Validated (API tests) |
+| **DEC-29** | PostgreSQL Operational Store | PostgreSQL holds accounts, ATT&CK reference data and the 2,721 sequences (array + per-step rows, transition view over development splits); plain SQL migrations; idempotent loader that checks counts before commit; SQLite stays as an accounts-only fallback | Submissions, review and retraining need integrity, concurrency and set-based queries; the core data is small, so one relational store serves the app while bulk work moves to Spark and Parquet in Phase 2. | `src/db/`, `src/serve/accounts.py`, `docker-compose.yml` | Validated (26 DB checks; API suite on both backends) |
+| **DEC-30** | Spark Pipeline and Parquet Data Lake | PySpark 4.3 in local mode builds a bronze/silver/gold Parquet lake from the raw sightings and the AIT-ADS and CPTC alert logs; MLlib FP-Growth and PrefixSpan are run against our implementations; results are published into PostgreSQL | Spark has to reproduce the pandas pipeline exactly before it can be trusted at scale; it then turns 2.8 GB of JSON into 26 MB of Parquet in 14 s and mines 858,200 rows 5.1x faster than our Python PrefixSpan. | `src/spark/`, `src/db/migrations/0004_spark_outputs.sql`, `tests/test_spark.py` | Validated (30 checks, all exact) |
 
 ---
 
@@ -262,3 +267,109 @@ Renamed negative-rule and STOP3 validation outputs to identify their split, metr
 - **Measured**: running `src/core/split.py` on the 2026 release yields 1,685 / 562 / 562 sequences (2,809 total) instead of 1,633 / 545 / 543, and rewrites every split CSV. The 2024 file reproduces the committed `data/processed/*.csv` byte for byte.
 - **Decision**: the 2024 release is the project's raw data; the README points to it. The 2026 release is not used. It also bears on the truncation limitation: the 2024 file stops at exactly the Excel row limit, and the 2026 release is more than twice as large, which supports the reading that the earlier export was truncated.
 - **Viva defense**: changing the raw data after the test split was spent would invalidate every reported number. A retrain on the larger release is listed as future work, with a fresh split and a fresh sealed test set.
+
+#### DEC-26: Sealed Test Split, One Confirmatory Run (pre-registered 2026-11-05)
+- **Authorisation**: the user approved opening the test split on 2026-11-05 ("go ahead with the sealed test"). This is the STOP 3 approval in `docs/AGENTS.md`.
+- **What has touched the test split before this run**: nothing evaluative. Its file schema (column names and three rows) was printed once to write the loader; no model was fitted, scored or selected with it.
+- **Models, fixed in advance**: B1 Majority, B4 Markov-2 (m=5, k=0.001), B5 PrefixSpan (support 0.01, confidence 0.7, Markov-2 back-off), and the **shipped LightGBM artifact** exactly as served (`artifacts/lightgbm_model.joblib`, fitted on all 2,178 development sequences). Baselines are fitted on the same 2,178 sequences. No model, hyperparameter, threshold or feature is changed after the run.
+- **Metrics, fixed in advance**: sequence-balanced MRR (primary), top-1/3/5 and macro recall, with prefix masking (DEC-17), exactly as in the cross-validated protocol (DEC-18). Calibration: expected calibration error on test before and after the served temperature (1.1573).
+- **Pre-registered predictions**:
+  1. *Primary*: LightGBM beats Markov-2 on sequence MRR, paired bootstrap over test sequences (2,000 resamples, seed 42), 95% CI excluding zero.
+  2. *Consistency*: LightGBM test MRR lies within the test split's own 95% half-width (0.0176) of the cross-validated 0.5386, i.e. in [0.5210, 0.5562].
+  3. *Calibration*: temperature scaling lowers ECE on test, as it did out of fold.
+- **Run-once guard**: the script writes `results/test/SEALED_TEST_RUN.json` and refuses to run again unless `--force` is passed, which would itself be recorded here.
+- **Result (run once, 2026-11-05T05:39:33Z)**: all three pre-registered predictions held.
+
+  | Model | seq MRR | top-1 | top-3 | top-5 | macro recall |
+  | :--- | ---: | ---: | ---: | ---: | ---: |
+  | B1 Majority | 0.3089 | 0.1324 | 0.3709 | 0.5320 | 0.0218 |
+  | B4 Markov-2 | 0.4666 | 0.3097 | 0.5513 | 0.6780 | 0.2267 |
+  | B5 PrefixSpan | 0.4520 | 0.2878 | 0.5437 | 0.6776 | 0.1653 |
+  | **LightGBM (shipped)** | **0.5556** | **0.3911** | **0.6495** | **0.7624** | **0.2387** |
+
+  1. *Primary*: LightGBM minus Markov-2 = **+0.0890**, 95% CI **[+0.0737, +0.1032]**. The cross-validated gap was +0.0898; the test split reproduces it almost exactly.
+  2. *Consistency*: test MRR **0.5556** lies inside the pre-registered band [0.5210, 0.5562], near its upper edge. A plausible reason for the small upward shift is that the shipped model trains on all 2,178 development sequences, against 1,742 per CV fold; it is not evidence that the model is better than the CV estimate.
+  3. *Calibration*: ECE on test falls from **0.0711 to 0.0154** with the served temperature; stated confidence 0.419 against observed accuracy 0.410.
+- **Other observations**: 4 test targets (T1110, T1124, T1125, T1497) never occur as labels in development, so no model can rank them; they count as misses for every model. PrefixSpan scores below Markov-2 on test (0.4520 vs 0.4666), whereas on validation they were level -- consistent with the earlier finding that mined rules add nothing over Markov-2.
+- **Status**: the test split is now spent. `results/test/SEALED_TEST_RUN.json` blocks reruns; any further test evaluation would be exploratory and must be labelled as such.
+
+
+#### DEC-27: Mitigations Panel From MITRE Reference Data (2026-11-05)
+- **Context**: analysts asked what to *do* about a forecast. "Has an attack happened?" is not answerable by this model (every training sequence is an attack, so it has no notion of benign activity), but "how to get ahead of the predicted techniques" is answerable from reference data.
+- **Decision**: join MITRE ATT&CK Enterprise v20.0 mitigations (`mitigates` relationships, with MITRE's technique-specific guidance text) and detection strategies (`detects` relationships, with the data components and log sources their analytics read) onto every candidate, and build a response plan ranking each mitigation and data component by the summed probability of the shortlisted techniques it covers.
+- **Alternatives rejected**: (1) LLM-generated advice -- unverifiable and liable to confident errors in a security context; (2) learning recommendations -- there is no outcome data on which responses worked; (3) ranking by count of techniques covered -- ignores that the shortlist is ranked.
+- **Source and provenance**: the official STIX bundle from `github.com/mitre-attack/attack-stix-data`, read 2026-11-05. The bundle (55 MB) is not checked in; the two derived tables in `data/reference/` are, with `attack_response_meta.json` naming the version.
+- **Edge cases handled**: T1562 Impair Defenses was revoked in v20 (replaced by T1685); revoked ids inherit their replacement's rows, labelled `relation = replacement`. Legacy ids absent from Enterprise ATT&CK (T1366-T1369, T1406) are reported as `not_in_attack` rather than as techniques MITRE cannot mitigate. Discovery techniques that MITRE lists no preventive mitigation for are disclosed as `no_mitigation`.
+- **Coverage of the 109-technique vocabulary**: mitigations 87, detection strategies 104.
+- **Limitation**: ranking inherits the forecast's calibration. In a thin context (failure 1 in the report) one over-weighted candidate dominates the plan; the support meter beside the forecast is the signal to read it cautiously. The guidance is MITRE's general advice, not tailored to an environment, and the panel says so.
+
+#### DEC-28: Local Accounts and Sign-In (2026-11-06)
+- **Context**: the next roadmap items (an analyst submission store, a reviewer queue, threshold-triggered retraining) all need identities: who submitted a sequence, who approved it. Accounts are the foundation, so they come first.
+- **Decision**: email-and-password accounts in a SQLite file (`data/app/attackcast.db`, gitignored; `ATTACKCAST_DB` overrides). Forecasting (`/api/predict`, `/api/stage`, `/api/reconstruct`, `/api/catalogue`) and exploration (`/api/eda*`) require a session; `/api/health`, `/api/meta` and `/api/auth/*` do not, so the sign-in page can show what the model is, read live from the model card. New accounts are analysts; reviewer and admin roles are granted only from the command line.
+- **Security choices**: scrypt at the OWASP minimum (N=2^17, r=8, p=1) over NFKC-normalised passwords; length-based rules (12 to 128 characters, no composition rules, a short list of obvious patterns refused) per NIST SP 800-63B; one message for an unknown email and a wrong password, with an unknown email still paying for a hash; random 256-bit session tokens in an HttpOnly, SameSite=Lax cookie, stored only as SHA-256; 12-hour idle and 7-day absolute expiry; failed sign-ins throttled per email (5 in 15 minutes) and per client (30); state-changing API calls with a foreign `Origin` refused.
+- **Alternatives rejected**: (1) OAuth or a hosted identity provider -- needs registration and secrets, so a fresh clone would not run, and it sends analyst identities to a third party; (2) JWTs in localStorage -- readable by any injected script and not revocable on sign-out; (3) argon2id -- the stronger default, but a new compiled dependency, while scrypt is in the standard library and meets the same OWASP guidance; (4) PostgreSQL now -- planned for the submission store, but SQLite needs no server for accounts alone and the store is behind one class.
+- **Interface**: the design brief was requested from Lovable in planning mode only (no generated code); the implementation is our own. Taken from it: separate sign-in and create-account addresses, a factual side panel instead of marketing, distinct wording for wrong credentials, throttling, an unreachable server and a server fault, a session-expiry return path that restores the analyst's draft, and show/hide-password, caps-lock and autocomplete details. Not taken: a breached-password lookup (needs network) and a reset email (no mail server); the page says how a reset actually works instead.
+- **Validation**: 30 account checks in `tests/test_api.py` (protected routes refuse without a session; weak passwords and malformed details are refused; cookie flags; only token hashes stored; sign-out ends the session; identical failure messages; cross-site refusal; throttling; idle expiry), run against a throwaway database. The interface was checked in the browser in light and dark themes and at phone width.
+- **Limitations**: the throttle is in memory, so it resets on restart and does not span processes, and behind Docker's port forwarding or a proxy every client can share one address, making the per-client limit global; there is no self-service password reset or account deletion yet; the cookie is marked Secure only when the request arrives over HTTPS, so a deployment beyond localhost must sit behind TLS.
+
+#### DEC-29: PostgreSQL Operational Store (2026-11-06)
+- **Context**: Phase 1 of the data-platform plan. The coming features (analyst submissions, a reviewer queue, retraining from approved data) need concurrent writes, foreign keys and set-based queries over sequences. Measured sizes: the raw sightings file is 26 MB (1,048,575 rows, 1,484,871 technique mentions); after preprocessing there are 2,721 sequences (19,379 steps, 7,537 raw rows). That is small for a relational database, so one store can serve the app; bulk processing of the 2.7 GB alert logs is Phase 2's job (Spark and Parquet).
+- **Decision**: PostgreSQL 17, reached through SQLAlchemy Core with psycopg 3, holding:
+  - `users`, `sessions` (moved from SQLite);
+  - ATT&CK reference data: `technique` (361 ids, with status `current`, `revoked` with `replaced_by`, or `not_in_release`), `tactic` (with kill-chain order), `mitigation`, `detection_strategy` and their link tables;
+  - `sequence`, one row per sequence: a `text[]` of technique ids, occurrence count, original split, and a unique SHA-256 `seq_hash`;
+  - `sequence_step`, one row per technique, with foreign keys;
+  - `transition_counts`, a materialised view over the development splits only.
+- **Why both an array and step rows**: the array serves containment search through a GIN index ("every sequence containing T1059"); the steps give referential integrity, which array elements cannot carry, and per-position queries. The loader derives the steps from the array in one SQL statement, and the tests check that every sequence's steps rebuild its array exactly.
+- **Why `seq_hash` is unique**: duplicates are refused on insert, and a later submission can be checked against the sealed test split, which keeps test data out of retraining (DEC-26).
+- **Migrations**: numbered plain SQL files applied once each, inside one transaction, under an advisory lock (the seed job and the API may start together); applied versions are recorded in `schema_migrations`. Alembic was available but rejected for now: the schema is written by hand either way, and plain SQL files read directly in the report.
+- **Loader**: idempotent (`ON CONFLICT DO NOTHING` on `seq_hash`, reference tables replaced in the same transaction), and it verifies split counts, occurrence totals and step totals against the source files before committing; any disagreement rolls the load back.
+- **Fallback**: without `DATABASE_URL` the app keeps a SQLite file for accounts only, so forecasting still runs from a fresh clone with no database server. Features that need sequences will require PostgreSQL. The API suite runs on both backends to keep the two account schemas in step.
+- **Alternatives rejected**: MongoDB (submissions and reviews need foreign keys and transactions); Neo4j (the graph features were a negative result, DEC-21, and the transition table is a straightforward SQL aggregate); Redis (no hot path needs a cache; forecasting is in memory); SQLite for everything (no concurrent writers, no GIN, arrays or materialised views); a hosted database (a fresh clone must run offline).
+- **Validation**: 26 checks in `tests/test_db.py`, run in a temporary database:
+  - migrations apply in order and only once;
+  - a rerun of the loader inserts nothing;
+  - splits load as 1,633 / 545 / 543;
+  - the schema refuses unknown techniques, repeated techniques, duplicate sequences and one-technique sequences;
+  - the GIN index answers containment queries (1,096 sequences contain T1059, as pandas counts);
+  - the sealed test split contributes nothing to the transition view;
+  - **the view reproduces the shipped model's first-order table exactly (898 pairs, e.g. T1059 -> T1132 in 205 incidents)**, so the database and the app's evidence agree.
+- **Noted for Phase 0**: the raw file has exactly 1,048,575 rows, Excel's row limit, and its dates are in Excel's m/d/yy form. It may have been truncated on export; this is to be checked against the source before Phase 2 ingests it.
+- **Limitations**: the bundled password is a local-development default, and the port is bound to localhost only; a shared deployment must set `POSTGRES_PASSWORD` and use TLS. Sighting dates are not stored yet: the processed files do not carry them; Phase 2 derives them from the raw file.
+
+#### DEC-30: Spark Pipeline and Parquet Data Lake (2026-11-06)
+- **Context**: Phase 2 of the data-platform plan. Phase 0 check first: the raw sightings file is byte-identical to MITRE's published copy (26,947,719 bytes, same Content-MD5 as `ctidpublic.blob.core.windows.net`). Its 1,048,575 rows equal Excel's row limit, so the public export itself appears capped; no more rows exist to recover. Recorded as a dataset limitation.
+- **Decision**: PySpark 4.3.0 in local mode on all cores (Java 21), building a Parquet lake under `data/lake` (git-ignored, rebuilt by `src/spark/pipeline.py`):
+  - **bronze**: `sightings`, one row per raw sighting, the technique list parsed in order and the date parsed, partitioned by year;
+  - **silver**: `sequences` (DEC-01 and DEC-03 cleaning, length >= 4, counted, with first and last sighting dates and the fixed DEC-02 split); `ait_alerts` and `cptc_alerts`, typed and partitioned by scenario and team;
+  - **gold**: `examples`, `transitions`, `itemsets`, `patterns`, and per-dataset alert volumes.
+- **Equivalence before scale**: a Spark job is only trusted once it reproduces the existing pandas results exactly. `tests/test_spark.py` (30 checks) compares Spark with sources it never saw:
+  - parsing of all 4,232 distinct raw technique lists equals `ast.literal_eval`;
+  - all 1,836 distinct dates parse as pandas' `%m/%d/%y` does;
+  - the 2,721 sequences and their counts equal `preprocessing.py` run on the raw file;
+  - the 13,937 examples equal the pickles the shipped model was trained on;
+  - the transitions equal the model's table and PostgreSQL's view on all 967 pairs and all three measures;
+  - FP-Growth and PrefixSpan results equal mlxtend, our PrefixSpan and the committed DEC-07 and DEC-08 outputs;
+  - the AIT-ADS and CPTC counts equal the DEC-22 and DEC-23 measurements.
+- **Details that needed care**:
+  - Two-digit years: Spark's `yy` reads every year as 20xx; pandas reads 69-99 as 19xx. The job applies pandas' rule, so the 9 dates written '69' parse as 1969, and the same 14 out-of-range dates are flagged.
+  - Malformed ids: the raw file holds two sub-technique ids with two digits (`T1574.12`, `T1087.01`, in 5 single-technique rows). A three-digit pattern silently shortened them; the parser now keeps any digit count so bronze matches the raw text exactly. Cleaning drops these rows anyway (length 1).
+  - Weighted support: Spark's miners take no weights, so each sequence is expanded to one row per sighting.
+  - Thresholds: Spark's absolute threshold is ceil(minSupport x n). It is given (count - 0.5) / n so its threshold equals the reference's exactly, not just up to rounding.
+  - Rules: Spark's association rules have single-item consequents only, so rules are compared on those (4,034 / 1,817 / 1,202 at the three supports, confidence within 1e-9).
+- **Measured** (Apple M5: 4 performance and 6 efficiency cores):
+  - **conversion**: the sightings CSV went from 26.9 MB to 2.7 MB of Parquet; the AIT-ADS JSON went from 2.81 GB to 25.8 MB in 14.3 s (kept fields only); the CPTC gzip went from 41.8 MB to 3.1 MB. Each stage takes 1 to 20 s.
+  - **mining at 1x**: Spark is slower than the Python references (0.64 s against 0.06 s for PrefixSpan) because of fixed job overhead.
+  - **scaling**, timed on rows copied up to 200x: the two cross over at about 21,000 rows. At 858,200 rows Spark takes 5.8 s against our 29.6 s, 5.1x faster, and every one of the 25 timed runs found the correct patterns.
+  - **cores**: Spark's speed-up is 2.0x on 2 cores, 3.1x on 4 and 4.0x on 8. It drops on 10, where the efficiency cores and the driver compete.
+  - **the larger lesson**: our implementation over unique sequences with counts stays at 0.06 s at every size. Deduplicating 1,048,575 rows into 2,721 weighted sequences is worth more than distribution: Spark earns its place on the raw files and the alert logs, not on the deduplicated corpus.
+- **Publication**: migration `0004` adds `sequence.first_seen` and `last_seen`, a `pipeline_run` provenance table (stage, times, Spark version, summary as jsonb), and `frequent_itemset` and `sequential_pattern` tables, the patterns GIN-indexed. The results are small, so they are collected and loaded through SQLAlchemy with the checked-load pattern of DEC-29 rather than Spark's JDBC writer, which would add a driver jar for no gain. Republishing replaces the results and records a new run.
+- **Observed while publishing**: 2,419 of the 2,721 sequences were first sighted in 2021. The corpus is concentrated in time, which any later time-based split or drift monitor must account for.
+- **Alternatives rejected**:
+  - Hadoop/HDFS: the lake fits on one disk, and local Parquet gives the same columnar, partitioned layout.
+  - A Spark cluster or Docker Spark image: local mode exercises the same API and code paths, and the core sweep shows the parallel behaviour.
+  - Rewriting the split in Spark: the DEC-02 split was drawn once with a fixed seed and is read, not redrawn, so every model keeps the same partition.
+- **Limitations**:
+  - Benchmark sizes are reached by copying rows, so they measure throughput, not the harder pattern structure of genuinely new data.
+  - Timings are from one laptop.
+  - PySpark warns that pandas 3 is not fully supported; the pipeline passes no pandas objects to Spark, so the warning is silenced.

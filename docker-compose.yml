@@ -1,8 +1,59 @@
+# AttackCast with its PostgreSQL store (DEC-29).
+#
+#   docker compose up --build      ->  http://localhost:8000
+#
+# Start order: the database, then a one-shot `seed` job that applies the schema
+# migrations and loads the ATT&CK reference data and the sightings sequences,
+# then the app. Reruns of `seed` are idempotent.
+#
+# For local development without the app container:
+#   docker compose up -d db        ->  postgresql://127.0.0.1:5432/attackcast
+
+x-database-url: &database-url
+  DATABASE_URL: postgresql+psycopg://attackcast:${POSTGRES_PASSWORD:-attackcast-dev}@db:5432/attackcast
+
 services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: attackcast
+      POSTGRES_USER: attackcast
+      # A local-development default. Set POSTGRES_PASSWORD (for example in .env)
+      # anywhere the database is reachable by anyone else.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-attackcast-dev}
+    ports:
+      # Bound to this machine only, so the database is not exposed to the network.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - attackcast-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U attackcast -d attackcast"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  seed:
+    build: .
+    image: attackcast:latest
+    command: ["python", "src/db/load.py"]
+    environment: *database-url
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
   attackcast:
     build: .
     image: attackcast:latest
-    container_name: attackcast
+    environment: *database-url
     ports:
-      - "8000:8000"
+      - "${ATTACKCAST_PORT:-8000}:8000"
+    depends_on:
+      seed:
+        condition: service_completed_successfully
     restart: unless-stopped
+
+volumes:
+  # Accounts, sequences and reference data. `docker compose down -v` deletes it.
+  attackcast-db:

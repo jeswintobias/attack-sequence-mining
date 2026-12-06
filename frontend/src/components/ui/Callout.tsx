@@ -21,17 +21,20 @@ export function Callout({
   title,
   children,
   className,
+  role,
 }: {
   tone?: Tone;
   title: string;
   children?: ReactNode;
   className?: string;
+  /** Defaults to "alert" for critical callouts; pass "alert" to announce others. */
+  role?: "alert" | "status";
 }) {
   const { icon: Icon, ring, fg } = TONES[tone];
   return (
     <div
       className={cn("flex gap-3 rounded-lg border bg-surface px-4 py-3", ring, className)}
-      role={tone === "critical" ? "alert" : undefined}
+      role={role ?? (tone === "critical" ? "alert" : undefined)}
     >
       <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", fg)} />
       <div className="min-w-0 text-[13px] leading-snug">

@@ -25,6 +25,28 @@ export interface TransitionEvidence {
   probability: number;
 }
 
+/** Where a MITRE mapping comes from. "replacement": the technique was revoked
+ *  and inherits what MITRE attaches to the technique that replaced it. */
+export type Relation = "own" | "sub-technique" | "replacement";
+
+export interface Mitigation {
+  id: string;
+  name: string;
+  /** MITRE's guidance for this mitigation applied to this technique. */
+  guidance: string;
+  relation: Relation;
+  via: string | null;
+}
+
+export interface Detection {
+  id: string;
+  name: string;
+  data_components: string[];
+  log_sources: string[];
+  relation: Relation;
+  via: string | null;
+}
+
 export interface Candidate {
   rank: number;
   technique: string;
@@ -34,6 +56,34 @@ export interface Candidate {
   tactics: string[];
   transitions: TransitionEvidence[];
   rules: RuleEvidence[];
+  mitigations: Mitigation[];
+  detections: Detection[];
+}
+
+export interface RecommendedAction {
+  id: string;
+  name: string;
+  /** Summed probability of the shortlisted techniques this mitigates. */
+  coverage: number;
+  covers: string[];
+}
+
+export interface WatchItem {
+  data_component: string;
+  coverage: number;
+  covers: string[];
+  log_sources: string[];
+}
+
+/** MITRE reference data joined onto the forecast, not learned by the model. */
+export interface ResponsePlan {
+  actions: RecommendedAction[];
+  watch: WatchItem[];
+  /** In Enterprise ATT&CK, but MITRE lists no preventive mitigation. */
+  no_mitigation: string[];
+  /** Legacy or other-matrix ids with no MITRE guidance to join. */
+  not_in_attack: string[];
+  source: string;
 }
 
 export interface ContextInfo {
@@ -60,6 +110,7 @@ export interface ModelInfo {
 
 export interface PredictResponse {
   candidates: Candidate[];
+  response: ResponsePlan;
   context: ContextInfo;
   model: ModelInfo;
   caveats: string[];
@@ -174,4 +225,27 @@ export interface HeldOutTest {
     ece_displayed: number;
   };
   shipped_model_identical_rankings: string;
+}
+
+/** A signed-in AttackCast account (DEC-28). Never carries password material. */
+export type Role = "analyst" | "reviewer" | "admin";
+
+export interface Account {
+  id: number;
+  email: string;
+  name: string;
+  role: Role;
+  created_at: string;
+}
+
+export interface ObservationSubmission {
+  id: string;
+  observed: string[];
+  next_technique: string | null;
+  evidence: string | null;
+  training_opt_in: boolean;
+}
+
+export interface SavedSubmission extends ObservationSubmission {
+  created_at: string;
 }

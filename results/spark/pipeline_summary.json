@@ -1,0 +1,47 @@
+{
+ "sightings": {
+  "raw_csv_bytes": 26947719,
+  "bronze_parquet_bytes": 2678555,
+  "raw_rows": 1048575,
+  "raw_mentions": 1484871,
+  "raw_unparseable_dates": 0,
+  "raw_out_of_range_dates": 14,
+  "silver_sequences": 2721,
+  "silver_not_in_processed": 0,
+  "silver_processed_not_found": 0,
+  "silver_occurrence_mismatch": 0,
+  "silver_occurrences": 7537,
+  "silver_undated_sequences": 0,
+  "gold_examples": 13937,
+  "gold_transition_pairs": 967,
+  "bronze_s": 5.91,
+  "silver_s": 1.69,
+  "gold_s": 0.55,
+  "stage_s": 9.2
+ },
+ "mining": {
+  "comparisons": 7,
+  "all_identical": true,
+  "stage_s": 7.9
+ },
+ "alerts": {
+  "ait_convert_s": 14.3,
+  "ait_json_bytes": 2810765182,
+  "ait_parquet_bytes": 25810339,
+  "ait_alerts": 2600263,
+  "ait_attack_tagged": 403026,
+  "ait_malformed": 0,
+  "cptc_convert_s": 2.6,
+  "cptc_gzip_bytes": 41808348,
+  "cptc_parquet_bytes": 3125852,
+  "cptc_alerts": 331554,
+  "stage_s": 19.8
+ },
+ "publish": {
+  "run_id": 1,
+  "dated_sequences": 2721,
+  "itemsets": 3427,
+  "patterns": 1873,
+  "stage_s": 1.1
+ }
+}

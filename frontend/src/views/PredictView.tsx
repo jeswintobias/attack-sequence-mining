@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Compass, RotateCcw } from "lucide-react";
 import { api } from "../lib/api";
+import { readDraft, writeDraft } from "../lib/session";
 import { useAsync } from "../lib/useAsync";
 import type { PredictResponse, ReconstructResponse, StageResponse } from "../lib/types";
 import { Card, CardBody, CardHeader } from "../components/ui/Card";
@@ -11,7 +12,9 @@ import { CandidateList } from "../components/predict/CandidateList";
 import { KillChainStepper } from "../components/predict/KillChainStepper";
 import { ContextPanel } from "../components/predict/ContextPanel";
 import { PathReconstruction } from "../components/predict/PathReconstruction";
+import { SubmitObservations } from "../components/predict/SubmitObservations";
 import { Caveats } from "../components/predict/Caveats";
+import { ResponsePlanPanel } from "../components/predict/ResponsePlan";
 
 /**
  * A worked example is loaded on first visit so the application demonstrates
@@ -22,8 +25,15 @@ import { Caveats } from "../components/predict/Caveats";
  */
 const WORKED_EXAMPLE = ["T1078", "T1059"];
 
+const isTechniqueList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
 export function PredictView() {
-  const [observed, setObserved] = useState<string[]>(WORKED_EXAMPLE);
+  // Restored after a session expiry, so an investigation is not lost to a re-sign-in.
+  const [observed, setObserved] = useState<string[]>(
+    () => readDraft("observed", isTechniqueList) ?? WORKED_EXAMPLE,
+  );
+  useEffect(() => writeDraft("observed", observed), [observed]);
   const catalogue = useAsync(() => api.catalogue(), []);
 
   const [prediction, setPrediction] = useState<PredictResponse | null>(null);
@@ -96,6 +106,7 @@ export function PredictView() {
             observed={observed}
             onChange={setObserved}
           />
+          <SubmitObservations onRestore={setObserved} observed={observed} catalogue={catalogue.data ?? []} />
         </CardBody>
       </Card>
 
@@ -136,6 +147,31 @@ export function PredictView() {
                 </div>
               ) : null}
             </Card>
+
+            {prediction && (
+              <Card>
+                <CardHeader
+                  title="Get ahead of it"
+                  description="What to block and what to watch, for the shortlist above."
+                  info={
+                    <>
+                      MITRE ATT&amp;CK mitigations and detection telemetry for the
+                      predicted techniques, ranked by how much of the forecast each
+                      covers. Expand a mitigation for MITRE's guidance on each
+                      technique. This is reference data, not something the model
+                      learned.
+                    </>
+                  }
+                />
+                <div className={busy ? "opacity-60 transition-opacity" : undefined}>
+                  <ResponsePlanPanel
+                    key={prediction.candidates.map((c) => c.technique).join(",")}
+                    plan={prediction.response}
+                    candidates={prediction.candidates}
+                  />
+                </div>
+              </Card>
+            )}
 
           </div>
 

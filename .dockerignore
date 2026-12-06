@@ -12,6 +12,9 @@ frontend/*.tsbuildinfo
 # Training data and research outputs (2.7 GB); only reference tables are used
 data/*
 !data/reference/
+# The processed sequences (in git) feed the seed job; the pickles are research caches.
+!data/processed/
+data/processed/*.pkl
 results/*
 !results/eda/
 Researach Papers/

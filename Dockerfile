@@ -28,6 +28,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY src/ ./src/
 COPY data/reference/ ./data/reference/
+# Deduplicated sequences, loaded into PostgreSQL by the seed job (src/db/load.py).
+COPY data/processed/ ./data/processed/
 COPY results/eda/ ./results/eda/
 # The trained model ships in the repository. It was built on the host by
 # src/serve/artifacts.py, which refuses to write unless the documented
@@ -36,8 +38,12 @@ COPY artifacts/ ./artifacts/
 COPY --from=web /build/dist/ ./frontend/dist/
 
 # Run unprivileged. config.py creates its results folders on import, so the
-# app user owns results/; everything else stays read-only.
-RUN useradd --create-home attackcast && chown -R attackcast /app/results
+# app user owns results/, and the account database lives in data/app/ (a
+# volume in docker-compose.yml, so accounts survive rebuilds). Everything else
+# stays read-only.
+RUN useradd --create-home attackcast \
+ && mkdir -p /app/data/app \
+ && chown -R attackcast /app/results /app/data/app
 USER attackcast
 
 EXPOSE 8000

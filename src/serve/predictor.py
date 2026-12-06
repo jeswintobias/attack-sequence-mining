@@ -6,6 +6,11 @@ Loads the artifacts once and answers the three questions the application asks:
 - `localise_stage`    where in the ATT&CK kill chain the campaign appears to be
 - `reconstruct_path`  which orderings of an observed set are most plausible
 
+Forecasts also carry a response plan: MITRE ATT&CK mitigations and detection
+telemetry for the shortlisted techniques, ranked by how much of the forecast
+they cover. That part is reference data joined onto the model's output, not
+something the model learned.
+
 Every answer carries the model card's caveats and a `ContextInfo` describing how
 much training support the prefix actually had, because a confident-looking
 probability over an unseen context is this model's main failure mode.
@@ -30,12 +35,41 @@ for p in [str(ROOT), str(SRC), str(SRC / "core"), str(SRC / "models"),
 
 import config
 from artifacts import Artifacts, load
-from contract import (Candidate, ContextInfo, ModelInfo, OrderingCandidate,
-                      PredictResponse, ReconstructResponse, RuleEvidence,
-                      StageResponse, TacticPosition, TransitionEvidence)
+from build_mitigation_reference import load_detections, load_meta, load_mitigations
+from contract import (Candidate, ContextInfo, Detection, Mitigation, ModelInfo,
+                      OrderingCandidate, PredictResponse, ReconstructResponse,
+                      RecommendedAction, ResponsePlan, RuleEvidence, StageResponse,
+                      TacticPosition, TransitionEvidence, WatchItem)
 from tactic_map import TACTIC_ORDER
 
 CONTEXT_SEPARATOR = "\u0000"
+PLAN_SIZE = 6
+
+
+def _split(value: str) -> list[str]:
+    return [part.strip() for part in value.split(";") if part.strip()]
+
+
+def _load_response_reference() -> tuple[dict, dict, str]:
+    """Mitigation and detection tables keyed by technique; empty if absent."""
+    try:
+        mitigations = {
+            technique: [Mitigation(id=row["mitigation_id"], name=row["mitigation"],
+                                   guidance=row["guidance"], relation=row["relation"],
+                                   via=row["via"] or None) for row in rows]
+            for technique, rows in load_mitigations().items()
+        }
+        detections = {
+            technique: [Detection(id=row["strategy_id"], name=row["strategy"],
+                                  data_components=_split(row["data_components"]),
+                                  log_sources=_split(row["log_sources"]),
+                                  relation=row["relation"], via=row["via"] or None)
+                        for row in rows]
+            for technique, rows in load_detections().items()
+        }
+    except FileNotFoundError:
+        return {}, {}, "unavailable"
+    return mitigations, detections, load_meta()["source"]
 
 
 def _is_subsequence(sub, seq) -> bool:
@@ -71,6 +105,8 @@ class AttackPathPredictor:
             self.rules_by_anchor.setdefault(anchor, []).append(rule)
 
         self._tactic_index = {name: i for i, name in enumerate(TACTIC_ORDER)}
+        self.mitigations, self.detections, self.reference_source = _load_response_reference()
+        self.reference_known = set(self.mitigations) | set(self.detections)
 
     # ---- shared helpers ----------------------------------------------------
     def _model_info(self) -> ModelInfo:
@@ -217,12 +253,59 @@ class AttackPathPredictor:
                 tactics=self.tactics.get(technique, []),
                 transitions=self._transition_evidence(observed, technique),
                 rules=fired.get(technique, []),
+                mitigations=self.mitigations.get(technique, []),
+                detections=self.detections.get(technique, []),
             ))
         return PredictResponse(
             candidates=candidates,
+            response=self._response_plan(candidates),
             context=self._context_info(observed, excluded),
             model=self._model_info(),
             caveats=self.artifacts.caveats,
+        )
+
+    def _response_plan(self, candidates: list[Candidate]) -> ResponsePlan:
+        """Rank mitigations and telemetry by the shortlist probability they cover.
+
+        A control that addresses two likely next steps should come before one
+        that addresses a single unlikely step, so each is scored by the summed
+        probability of the shortlisted techniques it applies to.
+        """
+        actions: dict[str, dict] = {}
+        watch: dict[str, dict] = {}
+        for candidate in candidates:
+            for mitigation in candidate.mitigations:
+                entry = actions.setdefault(mitigation.id, {
+                    "id": mitigation.id, "name": mitigation.name, "coverage": 0.0, "covers": []})
+                entry["coverage"] += candidate.probability
+                entry["covers"].append(candidate.technique)
+            components: dict[str, set[str]] = {}
+            for detection in candidate.detections:
+                for component in detection.data_components:
+                    components.setdefault(component, set()).update(detection.log_sources)
+            for component, sources in components.items():
+                entry = watch.setdefault(component, {
+                    "data_component": component, "coverage": 0.0, "covers": [],
+                    "log_sources": set()})
+                entry["coverage"] += candidate.probability
+                entry["covers"].append(candidate.technique)
+                entry["log_sources"].update(sources)
+
+        def ranked(entries: dict, key: str) -> list[dict]:
+            return sorted(entries.values(),
+                          key=lambda e: (-e["coverage"], -len(e["covers"]), e[key]))[:PLAN_SIZE]
+
+        return ResponsePlan(
+            actions=[RecommendedAction(**{**e, "coverage": min(e["coverage"], 1.0)})
+                     for e in ranked(actions, "id")],
+            watch=[WatchItem(**{**e, "coverage": min(e["coverage"], 1.0),
+                                "log_sources": sorted(e["log_sources"])})
+                   for e in ranked(watch, "data_component")],
+            no_mitigation=[c.technique for c in candidates
+                           if not c.mitigations and c.technique in self.reference_known],
+            not_in_attack=[c.technique for c in candidates
+                           if c.technique not in self.reference_known],
+            source=self.reference_source,
         )
 
     # ---- capability B: stage localisation ----------------------------------

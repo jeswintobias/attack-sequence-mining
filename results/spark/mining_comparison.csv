@@ -1,0 +1,8 @@
+comparison,setting,spark,reference,reference_impl,identical,only_spark,only_reference,spark_s,reference_s,reference_all_rules
+FP-Growth itemsets,support 0.01,2043,2043,mlxtend,True,0,0,1.13,0.97,
+"FP-Growth rules, single consequent",support 0.01,4034,4034,mlxtend,True,0,0,1.13,0.97,5801.0
+FP-Growth itemsets,support 0.03,849,849,mlxtend,True,0,0,0.4,0.05,
+"FP-Growth rules, single consequent",support 0.03,1817,1817,mlxtend,True,0,0,0.4,0.05,2748.0
+FP-Growth itemsets,support 0.05,535,535,mlxtend,True,0,0,0.3,0.09,
+"FP-Growth rules, single consequent",support 0.05,1202,1202,mlxtend,True,0,0,0.3,0.09,1969.0
+PrefixSpan patterns,"support 42/4291, max length 4",1873,1873,ours (src/mining),True,0,0,0.64,0.06,

@@ -1,0 +1,5 @@
+model,seq_mrr,seq_top_1,seq_top_3,seq_top_5,seq_macro_recall,seq_macro_f1
+B1_Majority,0.3089,0.1324,0.3709,0.532,0.0218,0.0115
+B4_Markov2,0.4666,0.3097,0.5513,0.678,0.2267,0.1944
+B5_PrefixSpan,0.452,0.2878,0.5437,0.6776,0.1653,0.1272
+LightGBM_shipped,0.5556,0.3911,0.6495,0.7624,0.2387,0.2318
