@@ -373,3 +373,29 @@ Renamed negative-rule and STOP3 validation outputs to identify their split, metr
   - Benchmark sizes are reached by copying rows, so they measure throughput, not the harder pattern structure of genuinely new data.
   - Timings are from one laptop.
   - PySpark warns that pandas 3 is not fully supported; the pipeline passes no pandas objects to Spark, so the warning is silenced.
+
+
+#### DEC-31: Fold-0 Error & Coverage Breakdown (Markov-2 vs LightGBM_grid9) (2026-12-06)
+- **Context**: Before investing in Transformer or feature/candidate-set changes, diagnose where the 10.23 percentage-point sequence-balanced top-3 accuracy gap on development fold 0 (`B4_Markov2` 55.48% vs `LightGBM_grid9` 65.71%) comes from (`src/eval/fold0_error_breakdown.py`, outputs in `results/diagnostics/fold0_{coverage,overlap_top3,slices}.csv`).
+- **Measured (fold 0: 2,222 examples / 436 validation sequences; fit on 8,883 examples / 1,742 sequences)**:
+  1. **Candidate coverage is not the bottleneck**: `B4_Markov2` covers 99.95% of examples (99.89% sequence-weighted; 1/935 top-3 misses outside vocab) and `LightGBM_grid9` covers 99.91% (99.85% sequence-weighted; 2/729 top-3 misses outside training target labels). 0 targets are masked by `mask_seen`. Over 99.5% of misses for both models are in-vocabulary ranking errors.
+  2. **Pairwise top-3 overlap (on 2,220 `both_covered` examples, 435.33 seq weight)**: both right 49.58%, only LightGBM right 16.23%, only Markov-2 right 5.99%, neither right 28.20% (union ceiling 71.80%).
+  3. **Prefix length & historical support**:
+     - `prefix_len == 2` (25.21% seq weight): Markov-2 51.89% vs LightGBM 60.45% (+8.56 pp).
+     - `prefix_len >= 3` (74.79% seq weight): Markov-2 56.69% vs LightGBM 67.48% (+10.80 pp).
+     - By bigram context support in `fit`: `unseen_bigram_0` (2.48% seq weight) +16.92 pp (29.52% vs 46.44%); `low_bigram_1_to_4` where Markov-2 backs off (`m=5`, 5.76% seq weight) +26.09 pp (39.47% vs 65.56%); `supported_bigram_5plus` (91.77% seq weight) +9.06 pp (57.18% vs 66.24%).
+- **Decision / Interpretation**: Do not prioritize candidate-set expansion (coverage is already >99.8%). LightGBM beats Markov-2 across every length and support regime (largest relative gain when Markov-2 backs off on low-support bigrams, largest absolute contribution on `prefix_len >= 3` and `supported_bigram_5plus`). Next modeling investments should target **in-vocabulary ranking on prefixes of length 3+** (full-prefix order / attention) and **distinguishing the 28.20% "neither right" cases** rather than candidate generation or a simple support-thresholded switch to Markov-2.
+- **Limitations**: Single fold (fold 0) only; `LightGBM_grid9` uses fixed grid-9 hyperparameters from `diagnostics.py`. Multi-fold confirmation is needed before adopting any architecture or selection rule.
+
+
+#### DEC-32: Offline Architecture Comparison — PySpark MLP & Causal Transformer vs LightGBM (2026-12-06)
+- **Context**: Test whether learning whole-prefix order with a small causal Transformer improves next-technique prediction beyond presence + length (`SparkMLP_PresenceLen`) and presence + length + last-two (`SparkMLP_PresenceLenLast2`, `LightGBM_grid9`). Implemented in `src/models/spark_mlp_predictor.py`, `src/models/causal_transformer_predictor.py`, `src/eval/architecture_comparison.py`, and `tests/test_architecture_comparison.py`.
+- **Measured (5-fold sequence-grouped CV over 2,178 dev sequences / 11,105 examples; test split sealed)**:
+  - `B4_Markov2`: `seq_top_3 = 0.5460 ± 0.0179`, `seq_mrr = 0.4487`, `seq_macro_recall = 0.1942`, `seq_coverage = 0.9988`, `infer_latency = 0.198 ms`.
+  - `SparkMLP_PresenceLen`: `seq_top_3 = 0.5663 ± 0.0125`, `seq_mrr = 0.4807`, `seq_macro_recall = 0.1026`, `seq_coverage = 0.9967`, `infer_latency = 85.960 ms`.
+  - `SparkMLP_PresenceLenLast2`: `seq_top_3 = 0.5921 ± 0.0213`, `seq_mrr = 0.5088`, `seq_macro_recall = 0.1450`, `seq_coverage = 0.9967`, `infer_latency = 74.201 ms`.
+  - `CausalTransformer` (1 block, 2 heads, `d_model=32`, `ff=64`, `dropout=0.1`, sequence-balanced masked CE): `seq_top_3 = 0.5918 ± 0.0119`, `seq_mrr = 0.5049`, `seq_macro_recall = 0.2019`, `seq_coverage = 0.9967`, `infer_latency = 0.228 ms`.
+  - `LightGBM_grid9`: `seq_top_3 = 0.6360 ± 0.0167`, `seq_mrr = 0.5386`, `seq_macro_recall = 0.2300`, `seq_coverage = 0.9967`, `infer_latency = 3.040 ms`.
+  - **On `len >= 3` (`len_3plus_all`, 8,927 examples / 2,178 sequences)**: `LightGBM_grid9` 0.6554 vs `SparkMLP_PresenceLenLast2` 0.5990 vs `CausalTransformer` 0.5985 vs `SparkMLP_PresenceLen` 0.5778 vs `B4_Markov2` 0.5444.
+- **Decision**: Keep `SparkMLP` and `CausalTransformer` offline; do **not** replace the shipped LightGBM predictor. Adding `last1` + `last2` to the PySpark MLP adds +2.58 pp top-3, but moving to full-prefix causal attention does not beat `SparkMLP_PresenceLenLast2` on top-3/MRR and trails `LightGBM_grid9` by 4.42 pp overall (and 8.88 pp on `len_5plus`).
+- **Limitations**: PySpark `MultilayerPerceptronClassifier` 4.3.0 has no `weightCol` (trains unweighted over prefix rows); Transformer uses one fixed architecture (`d_model=32`, 1 block, 2 heads) and one seed (`config.RANDOM_SEED`) without hyperparameter sweep; Spark single-request latency includes DataFrame/JVM overhead per call.
