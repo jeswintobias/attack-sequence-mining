@@ -384,3 +384,36 @@ Paired LightGBM minus Markov-2: **+0.0890**, 95% CI [+0.0737, +0.1032]
 (MEASURED -- `results/test/sealed_test_summary.csv`, `results/test/sealed_test_paired.csv`,
 `results/test/SEALED_TEST_RUN.json`)
 
+## 12. Spark pipeline and data lake (2026-11-06, DEC-30)
+
+PySpark 4.3.0, local mode, Apple M5 (4 performance + 6 efficiency cores).
+Every Spark output equals its independent reference exactly (30 checks,
+`tests/test_spark.py`).
+
+| Stage | Input | Parquet | Time | Reproduces |
+| :--- | ---: | ---: | ---: | :--- |
+| Sightings | 26.9 MB CSV, 1,048,575 rows | 2.7 MB | 9.2 s | 2,721 sequences, 7,537 sightings, 13,937 examples, 967 transition pairs |
+| AIT-ADS alerts | 2.81 GB JSON | 25.8 MB | 14.3 s | 2,600,263 alerts, 403,026 ATT&CK-tagged, 8 techniques (DEC-22) |
+| CPTC-2018 alerts | 41.8 MB gzip | 3.1 MB | 2.6 s | 331,554 alerts (DEC-23) |
+
+| Mining (training split, sighting-weighted) | Spark | Reference | Identical |
+| :--- | ---: | ---: | :--- |
+| FP-Growth itemsets, support 0.01 / 0.03 / 0.05 | 2,043 / 849 / 535 | mlxtend: same | yes |
+| FP-Growth rules, single consequent, confidence >= 0.5 | 4,034 / 1,817 / 1,202 | mlxtend: same | yes |
+| PrefixSpan, support 42 of 4,291, length <= 4 | 1,873 | ours: same | yes |
+
+PrefixSpan runtime, fastest of 3, mining only:
+
+| Rows | Ours, one row per sighting | Spark, 10 cores | Ours, unique sequences |
+| ---: | ---: | ---: | ---: |
+| 4,291 (1x) | 0.11 s | 0.44 s | 0.08 s |
+| 21,455 (5x) | 0.61 s | 0.62 s | 0.08 s |
+| 107,275 (25x) | 2.77 s | 1.12 s | 0.06 s |
+| 429,100 (100x) | 13.40 s | 3.57 s | 0.06 s |
+| 858,200 (200x) | 29.61 s | 5.76 s | 0.06 s |
+
+Spark at 858,200 rows on 1 / 2 / 4 / 8 / 10 cores: 23.5 / 11.8 / 7.5 / 5.9 / 7.1 s
+(speed-up 1.0 / 2.0 / 3.1 / 4.0 / 3.3x).
+
+(MEASURED -- `results/spark/pipeline_summary.json`, `results/spark/mining_comparison.csv`,
+`results/spark/prefixspan_scaling.csv`, chart `results/spark/prefixspan_scaling.png`)

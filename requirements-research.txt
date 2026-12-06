@@ -19,6 +19,11 @@ gensim==4.4.0
 matplotlib==3.11.1
 seaborn==0.13.2
 
+# --- Spark pipeline (DEC-30): data lake, MLlib mining, benchmark ---
+# Needs a Java 17 or 21 runtime on PATH (for example Eclipse Temurin).
+pyspark==4.3.0
+pyarrow==25.0.1
+
 # --- reference implementation, used only to test our PrefixSpan ---
 prefixspan==0.5.2
 
