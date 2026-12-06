@@ -1,0 +1,6 @@
+model,seq_top_1_mean,seq_top_1_std,seq_top_3_mean,seq_top_3_std,seq_top_5_mean,seq_top_5_std,seq_mrr_mean,seq_mrr_std,seq_macro_recall_mean,seq_macro_recall_std,seq_macro_f1_mean,seq_macro_f1_std,seq_coverage_mean,seq_coverage_std,train_time_s_mean,train_time_s_std,infer_latency_ms_fold0
+B4_Markov2,0.2854,0.0144,0.546,0.0179,0.6712,0.0191,0.4487,0.0136,0.1942,0.0585,0.172,0.0422,0.9988,0.0011,1.7432,3.2282,0.198
+LightGBM_grid9,0.3694,0.0134,0.636,0.0167,0.7559,0.014,0.5386,0.0132,0.23,0.0509,0.2269,0.0457,0.9967,0.0015,4.241,0.1473,3.04
+SparkMLP_PresenceLen,0.3071,0.008,0.5663,0.0125,0.7038,0.0114,0.4807,0.0082,0.1026,0.0135,0.1003,0.0153,0.9967,0.0015,5.7748,2.0845,85.96
+SparkMLP_PresenceLenLast2,0.3447,0.0062,0.5921,0.0213,0.7134,0.0218,0.5088,0.0099,0.145,0.0279,0.1402,0.0271,0.9967,0.0015,6.078,0.269,74.201
+CausalTransformer,0.3358,0.0134,0.5918,0.0119,0.7143,0.0102,0.5049,0.0117,0.2019,0.0493,0.1886,0.0411,0.9967,0.0015,5.416,0.5497,0.228
