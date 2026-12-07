@@ -242,7 +242,7 @@ pip install -r requirements-research.txt
 ```
 
 `requirements-research.txt` includes the app requirements plus XGBoost,
-Optuna, mlxtend, gensim, PySpark, plotting and notebook tools. The Spark
+Optuna, PyTorch, mlxtend, gensim, PySpark, plotting and notebook tools. The Spark
 pipeline also needs a **Java 17 or 21** runtime (for example Eclipse Temurin).
 
 ### Data (not redistributed)

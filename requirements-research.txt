@@ -10,6 +10,7 @@
 # --- alternative models and tuning ---
 xgboost==3.4.1
 optuna==5.0.0
+torch==2.14.0
 
 # --- pattern mining and graph features ---
 mlxtend==0.25.0
