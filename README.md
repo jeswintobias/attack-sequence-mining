@@ -27,24 +27,26 @@ straight after cloning. You do not need the training data or Part 2.
 
 Requires [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
-Before starting Compose, create a private `.env` from `.env.example` (file mode
-`600`). Set distinct `POSTGRES_PASSWORD` and `ATTACKCAST_RUNTIME_PASSWORD`
-values. Generate each fresh credential with `openssl rand -hex 32`. For an
-existing PostgreSQL volume, use its current owner password for
-`POSTGRES_PASSWORD`. Changing this variable alone does not rotate an existing
-database password. The seed service provisions the restricted web login.
-Both published ports bind to loopback. Use HTTPS through a trusted reverse
-proxy for remote access.
+For a local demo, Compose starts without an `.env` file. Both published ports
+bind to loopback, and the seed service provisions a separate, restricted web
+login. To override the local credentials, copy `.env.example` to a private
+`.env` and set distinct `POSTGRES_PASSWORD` and `ATTACKCAST_RUNTIME_PASSWORD`
+values. Generate each fresh credential with `openssl rand -hex 32`.
+For an existing PostgreSQL volume initialized with a custom owner password,
+set `POSTGRES_PASSWORD` to that password. Changing the variable alone does not
+rotate the stored password. Set custom credentials and use HTTPS through a
+trusted reverse proxy before enabling remote access.
 
 ```bash
-git clone <this-repository-url>
+git clone https://github.com/jeswintobias/attack-sequence-mining.git
 cd attack-sequence-mining
-docker compose up --build
+docker compose up --build -d
+docker compose ps
 ```
 
 Open **http://localhost:8000** and create an account (it stays on your
-machine). The first build takes a few minutes; later starts take seconds. Stop
-with `Ctrl+C`, or `docker compose down`.
+machine). The first build takes a few minutes; later starts take seconds. Stop it with `docker compose down`. If startup fails, run
+`docker compose logs --tail=80 db seed attackcast`.
 
 Compose starts three services in order: **PostgreSQL**, a one-shot **seed**
 job that creates the schema and loads the ATT&CK reference data and the 2,721
@@ -134,8 +136,8 @@ python tests/test_db.py                # 26 checks: schema, loader, integrity, t
 ## Using AttackCast
 
 **Sign in.** Forecasting and the Explore tab need an account. Create one on
-the sign-in page; it is stored only in `data/app/attackcast.db` on the machine
-running AttackCast, and nothing is emailed. New accounts are analysts. Manage
+the sign-in page. Docker stores accounts in PostgreSQL. A local launch without
+PostgreSQL uses `data/app/attackcast.db`. New accounts are analysts. Manage
 accounts from the repository root:
 
 ```bash
@@ -148,20 +150,15 @@ Passwords need 12 or more characters (a short phrase works) and are hashed
 with scrypt; sessions last 12 idle hours, at most 7 days. If a session expires
 mid-investigation, signing back in restores what you had entered.
 
-**Forecast tab.** Add the techniques you have observed, in order, by name or
-ATT&CK ID. You get:
+**Forecast tab.** Add observed techniques in order, by name or ATT&CK ID.
 
-- **What may come next**: a ranked shortlist of five. Expand a row to see how
-  often it followed the same techniques in past incidents.
-- **Confidence**: how many past incidents match your context. Few matches
-  means the percentages are less reliable.
-- **Get ahead of it**: MITRE ATT&CK mitigations and detection telemetry for
-  the shortlist, ranked by how much of the forecast each covers. Expand one for
-  MITRE's guidance on each technique.
-- **Possible orderings**: if you are unsure of the order you saw things in
-  (exploratory).
-- **Kill chain**: the 14 ATT&CK tactics; filled dots are tactics already seen,
-  bars show where the predicted next step lands.
+- **What’s Next** shows ranked predictions, confidence, and historical evidence.
+- **Get Ahead** shows MITRE ATT&CK mitigations and detection guidance.
+- **Trace the Path** shows the kill-chain position and possible orderings.
+
+**Save observation** stores the sequence and any reported outcome after showing
+the training-use notice. **My submissions** lets you reopen saved sequences in
+Forecast.
 
 **Explore tab.** Charts of the training data, and the model's evaluation,
 including the approaches that were tried and did not help.
@@ -314,6 +311,15 @@ python src/core/cptc_loader.py && python src/eval/cptc_evaluate.py
 python tests/test_prefixspan.py            # our PrefixSpan vs the reference package
 python tests/test_negative_rules.py
 ```
+
+### Architecture comparison
+
+Across five development folds, sequence-balanced top-3 accuracy was 63.60%
+for LightGBM, 59.21% for the Spark MLP with last-two-position features, 59.18%
+for the causal Transformer, 56.63% for the presence-and-length Spark MLP,
+and 54.60% for Markov-2. AttackCast serves LightGBM. See the
+[comparison summary](results/comparison/architecture_comparison_summary.csv)
+for ranking metrics and timings.
 
 ### Spark pipeline (data lake)
 
