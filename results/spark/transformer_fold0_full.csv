@@ -1,0 +1,2 @@
+fold,epochs,train_examples,score_examples,engine,prep_seconds,fit_seconds,score_seconds,seq_mrr,seq_top_1,seq_top_3,seq_top_5,seq_macro_recall,seq_macro_f1,training_mode,candidate_coverage
+0,20,8883,2222,spark,7.231874125000104,4.433591957998942,0.11606112499976007,0.4592549526608841,0.28898528204720864,0.5355439635542847,0.6624960284363953,0.19404050022931818,0.15639243415336887,sequence,0.9990999099909991
