@@ -354,29 +354,30 @@ class LoginThrottle:
         self.window = window
         self._failures: dict[str, deque] = defaultdict(deque)
         self._lock = threading.Lock()
+        self._next_cleanup = 0.0
 
-    def _prune(self, key: str, now: float) -> deque:
-        failures = self._failures[key]
-        while failures and now - failures[0] > self.window:
-            failures.popleft()
-        return failures
-
-    def retry_after(self, keys: dict[str, str]) -> int:
-        """Seconds until another attempt is allowed; 0 when allowed now."""
+    def reserve(self, keys: dict[str, str]) -> int:
+        """Atomically reserve one attempt for all keys, or return a retry delay."""
         now = time.monotonic()
-        wait = 0.0
+        cutoff = now - self.window
         with self._lock:
+            if now >= self._next_cleanup:
+                self._failures = defaultdict(deque, {
+                    key: times for key, times in self._failures.items()
+                    if times and times[-1] > cutoff
+                })
+                self._next_cleanup = now + self.window
             for kind, key in keys.items():
-                failures = self._prune(f"{kind}:{key}", now)
-                if len(failures) >= self.limits[kind]:
-                    wait = max(wait, self.window - (now - failures[0]))
-        return int(wait) + 1 if wait > 0 else 0
-
-    def fail(self, keys: dict[str, str]) -> None:
-        now = time.monotonic()
-        with self._lock:
+                times = self._failures.get(f"{kind}:{key}")
+                if not times:
+                    continue
+                while times and times[0] <= cutoff:
+                    times.popleft()
+                if len(times) >= self.limits[kind]:
+                    return max(1, int(times[0] - cutoff) + 1)
             for kind, key in keys.items():
-                self._prune(f"{kind}:{key}", now).append(now)
+                self._failures[f"{kind}:{key}"].append(now)
+        return 0
 
     def clear(self, kind: str, key: str) -> None:
         with self._lock:

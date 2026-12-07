@@ -21,3 +21,6 @@ Researach Papers/
 notebooks/
 docs/
 tests/
+
+.env
+.env.*

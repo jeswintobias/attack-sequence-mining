@@ -23,6 +23,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -244,9 +245,31 @@ def load_all(engine: Engine) -> dict:
             "transition_pairs": pairs}
 
 
+def configure_web_role(engine, password):
+    """Provision the Compose API login after the privileged seed job migrates."""
+    from psycopg import sql
+
+    if not password or password == os.environ.get("ATTACKCAST_DB_PASSWORD"):
+        raise LoadError("Use a separate password for the web role")
+    with engine.begin() as conn:
+        conn.execute(text("SELECT pg_advisory_xact_lock(7428102)"))
+        if not conn.execute(text("SELECT 1 FROM pg_roles WHERE rolname = 'attackcast_web'")).scalar():
+            conn.execute(text("CREATE ROLE attackcast_web LOGIN"))
+        with conn.connection.driver_connection.cursor() as cursor:
+            cursor.execute(sql.SQL("ALTER ROLE attackcast_web PASSWORD {}").format(sql.Literal(password)))
+        conn.execute(text("GRANT USAGE ON SCHEMA public TO attackcast_web"))
+        conn.execute(text("GRANT SELECT, INSERT (email,name,password_hash,created_at) ON users TO attackcast_web"))
+        conn.execute(text("GRANT USAGE ON SEQUENCE users_id_seq TO attackcast_web"))
+        conn.execute(text("GRANT SELECT, INSERT, DELETE, UPDATE (last_seen) ON sessions TO attackcast_web"))
+        conn.execute(text("GRANT SELECT, INSERT ON sequence_submission TO attackcast_web"))
+
+
 def main():
     try:
-        summary = load_all(make_engine())
+        engine = make_engine()
+        summary = load_all(engine)
+        if "ATTACKCAST_RUNTIME_PASSWORD" in os.environ:
+            configure_web_role(engine, os.environ["ATTACKCAST_RUNTIME_PASSWORD"])
     except LoadError as error:
         raise SystemExit(f"Load refused, nothing committed: {error}") from None
     applied = summary["migrations"]

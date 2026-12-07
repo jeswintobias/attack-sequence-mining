@@ -9,18 +9,13 @@
 # For local development without the app container:
 #   docker compose up -d db        ->  postgresql://127.0.0.1:5432/attackcast
 
-x-database-url: &database-url
-  DATABASE_URL: postgresql+psycopg://attackcast:${POSTGRES_PASSWORD:-attackcast-dev}@db:5432/attackcast
-
 services:
   db:
     image: postgres:17-alpine
     environment:
       POSTGRES_DB: attackcast
       POSTGRES_USER: attackcast
-      # A local-development default. Set POSTGRES_PASSWORD (for example in .env)
-      # anywhere the database is reachable by anyone else.
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-attackcast-dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
       # Bound to this machine only, so the database is not exposed to the network.
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
@@ -37,7 +32,10 @@ services:
     build: .
     image: attackcast:latest
     command: ["python", "src/db/load.py"]
-    environment: *database-url
+    environment:
+      ATTACKCAST_DB_USER: attackcast
+      ATTACKCAST_DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      ATTACKCAST_RUNTIME_PASSWORD: ${ATTACKCAST_RUNTIME_PASSWORD:?Set a separate runtime password in .env}
     depends_on:
       db:
         condition: service_healthy
@@ -46,9 +44,11 @@ services:
   attackcast:
     build: .
     image: attackcast:latest
-    environment: *database-url
+    environment:
+      ATTACKCAST_DB_USER: attackcast_web
+      ATTACKCAST_DB_PASSWORD: ${ATTACKCAST_RUNTIME_PASSWORD:?Set a separate runtime password in .env}
     ports:
-      - "${ATTACKCAST_PORT:-8000}:8000"
+      - "127.0.0.1:${ATTACKCAST_PORT:-8000}:8000"
     depends_on:
       seed:
         condition: service_completed_successfully

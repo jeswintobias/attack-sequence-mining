@@ -27,7 +27,9 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import sys
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from datetime import datetime, timezone
@@ -41,6 +43,7 @@ for p in [str(ROOT), str(SRC), str(SRC / "core"), str(SRC / "models"),
         sys.path.insert(0, p)
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -97,7 +100,7 @@ async def lifespan(_: FastAPI):
     # PostgreSQL when DATABASE_URL is set (schema migrated here, so a fresh
     # database works), otherwise the SQLite fallback for accounts (DEC-29).
     engine = make_engine()
-    applied = migrate(engine) if is_postgres(engine) else []
+    applied = migrate(engine) if is_postgres(engine) and os.getenv("ATTACKCAST_DB_USER") != "attackcast_web" else []
     STATE["engine"] = engine
     STATE["accounts"] = AccountStore(engine)
     if not is_postgres(engine):
@@ -112,6 +115,8 @@ async def lifespan(_: FastAPI):
                 for statement in update.strip().rstrip(";").split(";"):
                     conn.execute(text(statement))
     STATE["throttle"] = LoginThrottle()
+    STATE["registration_throttle"] = LoginThrottle({"client": 10})
+    STATE["password_slots"] = threading.BoundedSemaphore(2)
     card = predictor.artifacts.card
     print(f"AttackCast ready: {card['sequences']:,} sequences, "
           f"{card['label_classes']} classes, "
@@ -153,6 +158,14 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, error: RequestValidationError):
+    # FastAPI includes the rejected input by default, which can echo passwords.
+    details = [{"loc": item["loc"], "msg": item["msg"], "type": item["type"]}
+               for item in error.errors()]
+    return JSONResponse({"detail": details}, status_code=422)
+
+
 @app.middleware("http")
 async def same_origin_writes(request: Request, call_next):
     """Refuse state-changing API calls sent from another site.
@@ -168,7 +181,13 @@ async def same_origin_writes(request: Request, call_next):
             and origin not in DEV_ORIGINS
             and origin != f"{request.url.scheme}://{request.headers.get('host', '')}"):
         return JSONResponse({"detail": "Cross-site request refused."}, status_code=403)
-    return await call_next(request)
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "same-origin"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def _predictor() -> AttackPathPredictor:
@@ -289,12 +308,26 @@ def _open_session(account: Account, request: Request, response: Response) -> Non
     )
 
 
+def password_slot():
+    """Bound concurrent memory-intensive password operations in this process."""
+    slots = STATE["password_slots"]
+    if not slots.acquire(blocking=False):
+        raise HTTPException(429, "Sign-in service is busy. Try again shortly.", headers={"Retry-After": "2"})
+    try:
+        yield
+    finally:
+        slots.release()
+
+
 # ---------------------------------------------------------------- accounts
-@app.post("/api/auth/register", response_model=AccountOut, status_code=201, tags=["accounts"],
+@app.post("/api/auth/register", response_model=AccountOut, status_code=201, tags=["accounts"], dependencies=[Depends(password_slot)],
           summary="Create an analyst account and sign in")
 def register(body: CreateAccountRequest, request: Request, response: Response):
     """New accounts are analysts. A reviewer or admin role is granted from the
     command line (`python src/serve/accounts.py set-role`), never by sign-up."""
+    wait = STATE["registration_throttle"].reserve({"client": request.client.host if request.client else "unknown"})
+    if wait:
+        raise HTTPException(429, "Too many registration attempts.", headers={"Retry-After": str(wait)})
     try:
         account = _accounts().create_account(body.name, body.email, body.password)
     except AccountError as error:
@@ -303,7 +336,7 @@ def register(body: CreateAccountRequest, request: Request, response: Response):
     return account.public()
 
 
-@app.post("/api/auth/login", response_model=AccountOut, tags=["accounts"],
+@app.post("/api/auth/login", response_model=AccountOut, tags=["accounts"], dependencies=[Depends(password_slot)],
           summary="Sign in with email and password")
 def login(body: SignInRequest, request: Request, response: Response):
     """One message for an unknown email and a wrong password, so the form does
@@ -311,7 +344,7 @@ def login(body: SignInRequest, request: Request, response: Response):
     throttle: LoginThrottle = STATE["throttle"]
     keys = {"email": normalise_email(body.email),
             "client": request.client.host if request.client else "unknown"}
-    wait = throttle.retry_after(keys)
+    wait = throttle.reserve(keys)
     if wait:
         minutes = max(1, round(wait / 60))
         raise HTTPException(
@@ -320,7 +353,6 @@ def login(body: SignInRequest, request: Request, response: Response):
             headers={"Retry-After": str(wait)})
     account = _accounts().authenticate(body.email, body.password)
     if account is None:
-        throttle.fail(keys)
         raise HTTPException(401, "That email and password don't match.")
     throttle.clear("email", keys["email"])
     _open_session(account, request, response)
@@ -534,11 +566,17 @@ class SinglePageApp(StaticFiles):
 
     async def get_response(self, path: str, scope):
         try:
-            return await super().get_response(path, scope)
+            response = await super().get_response(path, scope)
         except StarletteHTTPException as error:
             if error.status_code != 404 or path.startswith("api"):
                 raise
-            return await super().get_response("index.html", scope)
+            response = await super().get_response("index.html", scope)
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; script-src-attr 'none'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        )
+        return response
 
 
 # The built frontend is served from the same process. Mounted last so it never

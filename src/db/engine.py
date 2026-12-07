@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from sqlalchemy import create_engine, event, text
-from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.engine import Engine, URL, make_url
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SQLITE = ROOT / "data" / "app" / "attackcast.db"
@@ -33,14 +33,25 @@ def database_url() -> str:
             if url.startswith(prefix):
                 url = "postgresql+psycopg://" + url[len(prefix):]
         return url
+    if "ATTACKCAST_DB_USER" in os.environ:
+        return URL.create("postgresql+psycopg", username=os.environ["ATTACKCAST_DB_USER"],
+                          password=os.environ["ATTACKCAST_DB_PASSWORD"], host="db",
+                          database="attackcast").render_as_string(hide_password=False)
     return f"sqlite:///{Path(os.environ.get('ATTACKCAST_DB', DEFAULT_SQLITE))}"
 
 
 def make_engine(url: str | None = None) -> Engine:
     url = make_url(url or database_url())
     if url.get_backend_name() == "sqlite":
-        Path(url.database).parent.mkdir(parents=True, exist_ok=True)
-        engine = create_engine(url, connect_args={"timeout": 10})
+        if url.database and url.database != ":memory:":
+            file = Path(url.database)
+            file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            fd = os.open(file, os.O_CREAT | os.O_RDWR, 0o600)
+            try:
+                os.fchmod(fd, 0o600)
+            finally:
+                os.close(fd)
+        engine = create_engine(url, hide_parameters=True, connect_args={"timeout": 10})
 
         @event.listens_for(engine, "connect")
         def _pragmas(dbapi_connection, _record):
@@ -49,7 +60,7 @@ def make_engine(url: str | None = None) -> Engine:
 
         return engine
     # A small pool: one API process, synchronous endpoints in a thread pool.
-    return create_engine(url, pool_size=5, max_overflow=5, pool_pre_ping=True)
+    return create_engine(url, hide_parameters=True, pool_size=5, max_overflow=5, pool_pre_ping=True)
 
 
 def is_postgres(engine: Engine) -> bool:

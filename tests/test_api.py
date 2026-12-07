@@ -30,6 +30,7 @@ import tempfile
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -112,6 +113,13 @@ def test_accounts(client):
     check(client.post("/api/predict", json={"observed": ["T1078"]}).status_code == 401,
           "signed out means no forecasts")
 
+    oversized = "sensitive-input" * 16
+    invalid = client.post("/api/auth/login", json={**ANALYST, "password": oversized})
+    check(invalid.status_code == 422 and oversized not in invalid.text,
+          "validation failures omit the submitted password")
+    check(invalid.headers.get("cache-control") == "no-store",
+          "account responses disable caching")
+
     wrong = client.post("/api/auth/login", json={**ANALYST, "password": "orange kettle drifts south"})
     unknown = client.post("/api/auth/login", json={**ANALYST, "email": "nobody@example.test"})
     check(wrong.status_code == unknown.status_code == 401, "wrong password and unknown email are 401")
@@ -144,6 +152,22 @@ def test_accounts(client):
                      {"stale": stale, "key": _token_hash(idle)})
     check(store.session_account(idle) is None, "a session idle for over 12 hours has ended")
     check(client.get("/api/auth/me").status_code == 200, "other sessions are unaffected")
+
+
+def test_private_history(client):
+    observation = {"id": str(uuid4()), "observed": ["T1078"],
+                   "evidence": "Analyst's incident record", "training_opt_in": False}
+    saved = client.post("/api/submissions", json=observation)
+    check(saved.status_code == 200 and saved.json()["evidence"] == observation["evidence"],
+          "quoted evidence round-trips as data")
+    client.post("/api/auth/logout")
+    check(client.get("/api/submissions").status_code == 401, "history requires sign-in")
+    other = client.post("/api/auth/register", json={**ANALYST, "name": "O'Connor",
+                                                    "email": "second@example.test"})
+    check(other.status_code == 201, "a second analyst can register")
+    check(client.get("/api/submissions").json() == [], "observations are private to their owner")
+    check(client.post("/api/submissions", json=observation).status_code == 409,
+          "another account cannot claim an existing observation")
 
 
 def test_meta(client):
@@ -399,6 +423,7 @@ def main():
             test_catalogue(client)
             test_eda(client)
             test_openapi(client)
+            test_private_history(client)
 
     print("\n" + "=" * 70)
     if FAILURES:

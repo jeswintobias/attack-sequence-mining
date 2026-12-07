@@ -27,6 +27,15 @@ straight after cloning. You do not need the training data or Part 2.
 
 Requires [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
+Before starting Compose, create a private `.env` from `.env.example` (file mode
+`600`). Set distinct `POSTGRES_PASSWORD` and `ATTACKCAST_RUNTIME_PASSWORD`
+values. Generate each fresh credential with `openssl rand -hex 32`. For an
+existing PostgreSQL volume, use its current owner password for
+`POSTGRES_PASSWORD`. Changing this variable alone does not rotate an existing
+database password. The seed service provisions the restricted web login.
+Both published ports bind to loopback. Use HTTPS through a trusted reverse
+proxy for remote access.
+
 ```bash
 git clone <this-repository-url>
 cd attack-sequence-mining
@@ -64,7 +73,7 @@ only the database and point the app at it:
 
 ```bash
 docker compose up -d db
-export DATABASE_URL=postgresql+psycopg://attackcast:attackcast-dev@127.0.0.1:5432/attackcast
+export DATABASE_URL='postgresql+psycopg://attackcast:<URL-encoded-owner-password>@127.0.0.1:5432/attackcast'
 python src/db/load.py                  # schema, reference data, sequences; safe to rerun
 python -m uvicorn src.serve.app:app
 ```
