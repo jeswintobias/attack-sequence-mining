@@ -1,15 +1,8 @@
 import { useEffect, useState } from "react";
-import { Monitor, Moon, Sun } from "lucide-react";
-import { cn } from "../lib/utils";
+import { Moon, Sun } from "lucide-react";
 
 type Choice = "light" | "dark" | "system";
 const KEY = "attackcast-theme";
-
-const OPTIONS: { value: Choice; icon: typeof Sun; label: string }[] = [
-  { value: "light", icon: Sun, label: "Light" },
-  { value: "dark", icon: Moon, label: "Dark" },
-  { value: "system", icon: Monitor, label: "System" },
-];
 
 function resolve(choice: Choice): "light" | "dark" {
   if (choice !== "system") return choice;
@@ -26,6 +19,10 @@ export function ThemeToggle() {
     }
   });
 
+  const [systemTheme, setSystemTheme] = useState(() => resolve("system"));
+  const current = choice === "system" ? systemTheme : choice;
+  const next = current === "dark" ? "light" : "dark";
+
   useEffect(() => {
     document.documentElement.dataset.theme = resolve(choice);
     try {
@@ -37,38 +34,26 @@ export function ThemeToggle() {
     if (choice !== "system") return;
     // Follow the OS while "system" is selected.
     const query = matchMedia("(prefers-color-scheme: dark)");
-    const sync = () => (document.documentElement.dataset.theme = resolve("system"));
+    const sync = () => {
+      const theme = resolve("system");
+      setSystemTheme(theme);
+      document.documentElement.dataset.theme = theme;
+    };
+    sync();
     query.addEventListener("change", sync);
     return () => query.removeEventListener("change", sync);
   }, [choice]);
 
   return (
-    <div
-      role="radiogroup"
-      aria-label="Colour theme"
-      className="flex items-center gap-0.5 rounded-lg border border-hairline bg-surface p-0.5"
+    <button
+      type="button"
+      aria-label={`Switch to ${next} mode`}
+      title={`Switch to ${next} mode`}
+      onClick={() => setChoice(next)}
+      className="relative grid size-9 place-items-center rounded-lg border border-hairline bg-surface text-ink-secondary hover:text-ink"
     >
-      {OPTIONS.map(({ value, icon: Icon, label }) => {
-        const active = choice === value;
-        return (
-          <button
-            key={value}
-            role="radio"
-            aria-checked={active}
-            aria-label={label}
-            title={label}
-            onClick={() => setChoice(value)}
-            className={cn(
-              "rounded-md p-1.5 transition-colors",
-              active
-                ? "bg-accent text-accent-ink"
-                : "text-ink-muted hover:bg-plane hover:text-ink",
-            )}
-          >
-            <Icon aria-hidden className="size-4" />
-          </button>
-        );
-      })}
-    </div>
+      <Sun aria-hidden className={`absolute size-4 motion-safe:transition-all ${next === "light" ? "scale-100 opacity-100" : "rotate-90 scale-50 opacity-0"}`} />
+      <Moon aria-hidden className={`absolute size-4 motion-safe:transition-all ${next === "dark" ? "scale-100 opacity-100" : "-rotate-90 scale-50 opacity-0"}`} />
+    </button>
   );
 }

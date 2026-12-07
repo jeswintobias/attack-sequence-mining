@@ -1,34 +1,18 @@
 import { useRef, useState } from "react";
 import { api } from "../../lib/api";
-import type { CatalogueEntry, ObservationSubmission, SavedSubmission } from "../../lib/types";
+import type { CatalogueEntry, ObservationSubmission } from "../../lib/types";
 
 const buttonStyle = "rounded-md border border-hairline px-3 py-1.5 text-sm disabled:opacity-50";
 
-export function SubmitObservations({ observed, catalogue, onRestore }: {
+export function SubmitObservations({ observed, catalogue }: {
   observed: string[];
-  onRestore: (sequence: string[]) => void;
   catalogue: CatalogueEntry[];
 }) {
   const [draft, setDraft] = useState<ObservationSubmission | null>(null);
-  const [history, setHistory] = useState<SavedSubmission[] | null>(null);
   const [saving, setSaving] = useState(false);
-  const [loadingHistory, setLoadingHistory] = useState(false);
   const [error, setError] = useState("");
-  const [historyError, setHistoryError] = useState("");
   const [status, setStatus] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
-
-  async function openHistory() {
-    setLoadingHistory(true);
-    setHistoryError("");
-    try {
-      setHistory(await api.mySubmissions());
-    } catch (cause) {
-      setHistoryError(cause instanceof Error ? cause.message : "Could not load submissions.");
-    } finally {
-      setLoadingHistory(false);
-    }
-  }
 
   async function save(submission: ObservationSubmission) {
     if (saving) return;
@@ -38,7 +22,6 @@ export function SubmitObservations({ observed, catalogue, onRestore }: {
       await api.submitObservations(submission);
       closeForm();
       setStatus(submission.next_technique ? "Outcome recorded." : "Observation saved.");
-      if (history !== null) void openHistory();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not submit observations.");
     } finally {
@@ -70,14 +53,7 @@ export function SubmitObservations({ observed, catalogue, onRestore }: {
           }}>
           Save observation…
         </button>
-        <button type="button" className={buttonStyle} disabled={loadingHistory}
-          aria-expanded={history !== null}
-          onClick={() => {
-            if (history !== null) setHistory(null);
-            else void openHistory();
-          }}>
-          {loadingHistory ? "Loading submissions…" : "My submissions"}
-        </button>
+        <a href="/submissions" className={buttonStyle}>My submissions</a>
       </div>
       <p role="status" className="empty:hidden text-sm">{status}</p>
 
@@ -125,35 +101,6 @@ export function SubmitObservations({ observed, catalogue, onRestore }: {
         </form>
       )}
 
-      {historyError && <p role="alert" className="text-sm">{historyError}</p>}
-      {history && (
-        <section aria-label="Recent submissions" className="rounded-md border border-hairline p-3 text-sm">
-          {history.length === 0 ? <p>No submissions yet.</p> : (
-            <ul className="space-y-2">
-              {history.map((entry) => (
-                <li key={entry.id} className="break-words">
-                  <button type="button" className="text-left underline underline-offset-2"
-                    disabled={saving || draft !== null}
-                    aria-label={`Open saved observation ${entry.observed.join(" → ")} in Forecast`}
-                    onClick={() => {
-                      onRestore([...entry.observed]);
-                      setHistory(null);
-                      setStatus("Saved observation loaded in Forecast.");
-                      trigger.current?.focus();
-                      trigger.current?.closest("section")?.scrollIntoView({ block: "start" });
-                    }}>
-                    {entry.observed.join(" → ")}
-                  </button>
-                  <p className="text-ink-secondary">
-                    {new Date(entry.created_at).toLocaleString()} · {entry.next_technique ? `Outcome recorded · ${entry.next_technique}` : "Observation saved"}
-                    {entry.training_opt_in && " · Training permission granted"}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
     </div>
   );
 }

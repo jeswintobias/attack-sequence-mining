@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Header, TABS, type TabId } from "./components/Header";
+import { useEffect } from "react";
+import { Header, TABS } from "./components/Header";
 import { ModelStrip } from "./components/ModelStrip";
 import { Brand } from "./components/Brand";
 import { PredictView } from "./views/PredictView";
@@ -7,7 +7,7 @@ import { ExploreView } from "./views/ExploreView";
 import { AuthView } from "./views/AuthView";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { navigate, usePath } from "./lib/router";
-import { readDraft, writeDraft } from "./lib/session";
+import { SubmissionsView } from "./views/SubmissionsView";
 import type { Account } from "./lib/types";
 
 const AUTH_PATHS = ["/sign-in", "/create-account"];
@@ -53,11 +53,9 @@ function Shell() {
   return <Workspace account={state.account} />;
 }
 
-const isTab = (value: unknown): value is TabId => TABS.some((tab) => tab.id === value);
-
 function Workspace({ account }: { account: Account }) {
-  const [tab, setTab] = useState<TabId>(() => readDraft("tab", isTab) ?? "predict");
-  useEffect(() => writeDraft("tab", tab), [tab]);
+  const path = usePath();
+  const tab = path === "/explore" ? "explore" : "predict";
   useEffect(() => {
     document.title = "AttackCast";
   }, []);
@@ -70,8 +68,8 @@ function Workspace({ account }: { account: Account }) {
       >
         Skip to content
       </a>
-      <Header active={tab} onChange={setTab} account={account} />
-      <ModelStrip />
+      <Header active={tab} onChange={(next) => navigate(next === "explore" ? "/explore" : "/")} account={account} />
+      {tab === "explore" && <ModelStrip />}
       <main id="main" className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         {TABS.map((entry) => (
           <div
@@ -82,7 +80,7 @@ function Workspace({ account }: { account: Account }) {
             hidden={entry.id !== tab}
           >
             {entry.id === tab &&
-              (entry.id === "predict" ? <PredictView /> : <ExploreView />)}
+              (entry.id === "predict" ? (path === "/submissions" ? <SubmissionsView /> : <PredictView />) : <ExploreView />)}
           </div>
         ))}
       </main>

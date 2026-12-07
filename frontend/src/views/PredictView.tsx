@@ -1,3 +1,4 @@
+import { navigate, usePath } from "../lib/router";
 import { useEffect, useState } from "react";
 import { Compass, RotateCcw } from "lucide-react";
 import { api } from "../lib/api";
@@ -28,7 +29,15 @@ const WORKED_EXAMPLE = ["T1078", "T1059"];
 const isTechniqueList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 
+const sections = [
+  { path: "/", label: "What’s Next" },
+  { path: "/forecast/response", label: "Get Ahead" },
+  { path: "/forecast/path", label: "Trace the Path" },
+] as const;
+
 export function PredictView() {
+  const path = usePath();
+  const section = sections.find((item) => item.path === path) ?? sections[0];
   // Restored after a session expiry, so an investigation is not lost to a re-sign-in.
   const [observed, setObserved] = useState<string[]>(
     () => readDraft("observed", isTechniqueList) ?? WORKED_EXAMPLE,
@@ -106,9 +115,23 @@ export function PredictView() {
             observed={observed}
             onChange={setObserved}
           />
-          <SubmitObservations onRestore={setObserved} observed={observed} catalogue={catalogue.data ?? []} />
+          <SubmitObservations observed={observed} catalogue={catalogue.data ?? []} />
         </CardBody>
       </Card>
+
+      <nav aria-label="Forecast analysis" className="flex flex-wrap gap-1 border-b border-hairline">
+        {sections.map((item) => (
+          <a key={item.path} href={item.path} aria-current={section === item ? "page" : undefined}
+            className={`border-b-2 px-3 py-2 text-sm font-medium ${section === item ? "border-accent text-ink" : "border-transparent text-ink-secondary"}`}
+            onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              navigate(item.path);
+            }}>
+            {item.label}
+          </a>
+        ))}
+      </nav>
 
       {error != null && <ErrorState error={error} />}
 
@@ -121,7 +144,7 @@ export function PredictView() {
         </Card>
       )}
 
-      {observed.length > 0 && (
+      {section.path === "/" && observed.length > 0 && (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="space-y-5">
             <Card>
@@ -148,11 +171,29 @@ export function PredictView() {
               ) : null}
             </Card>
 
+
+          </div>
+
+          <div className="space-y-5">
             {prediction && (
+              <Card>
+                <CardHeader title="Confidence" />
+                <CardBody>
+                  <ContextPanel context={prediction.context} />
+                </CardBody>
+              </Card>
+            )}
+
+            {prediction && <Caveats caveats={prediction.caveats} />}
+          </div>
+        </div>
+      )}
+
+            {section.path === "/forecast/response" && prediction && (
               <Card>
                 <CardHeader
                   title="Get ahead of it"
-                  description="What to block and what to watch, for the shortlist above."
+                  description="What to block and what to watch, for the forecasted techniques."
                   info={
                     <>
                       MITRE ATT&amp;CK mitigations and detection telemetry for the
@@ -173,42 +214,8 @@ export function PredictView() {
               </Card>
             )}
 
-          </div>
-
-          <div className="space-y-5">
-            {prediction && (
-              <Card>
-                <CardHeader title="Confidence" />
-                <CardBody>
-                  <ContextPanel context={prediction.context} />
-                </CardBody>
-              </Card>
-            )}
-
-            {paths && paths.orderings.length > 1 && (
-              <Card>
-                <CardHeader
-                  title="Possible orderings"
-                  info={
-                    <>
-                      If you are unsure in what order things happened, these are the
-                      most likely orders according to past incidents. Exploratory:
-                      this view has no measured accuracy.
-                    </>
-                  }
-                />
-                <CardBody>
-                  <PathReconstruction result={paths} />
-                </CardBody>
-              </Card>
-            )}
-
-            {prediction && <Caveats caveats={prediction.caveats} />}
-          </div>
-        </div>
-      )}
-
-      {stage && observed.length > 0 && (
+      {busy && section.path !== "/" && <p role="status">Updating analysis…</p>}
+      {section.path === "/forecast/path" && stage && observed.length > 0 && (
         <Card>
           <CardHeader
             title="Kill chain"
@@ -227,6 +234,24 @@ export function PredictView() {
           </CardBody>
         </Card>
       )}
+            {section.path === "/forecast/path" && paths && paths.orderings.length > 1 && (
+              <Card>
+                <CardHeader
+                  title="Possible orderings"
+                  info={
+                    <>
+                      If you are unsure in what order things happened, these are the
+                      most likely orders according to past incidents. Exploratory:
+                      this view has no measured accuracy.
+                    </>
+                  }
+                />
+                <CardBody>
+                  <PathReconstruction result={paths} />
+                </CardBody>
+              </Card>
+            )}
+
     </div>
   );
 }
