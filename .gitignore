@@ -46,3 +46,8 @@ data/app/
 
 # Spark data lake (DEC-30): rebuilt from the raw files by src/spark/pipeline.py
 data/lake/
+
+# Local course slides
+/Big Data Analytics/
+
+/report/
